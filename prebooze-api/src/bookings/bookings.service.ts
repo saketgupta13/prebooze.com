@@ -75,6 +75,11 @@ export interface CreateBookingInput {
   // meaningful alongside a real promoterRef; ignored otherwise.
   promoterVia?: string;
   payMethodId?: string; // saved card/UPI used at checkout — becomes the default
+  // Which surface this booking is actually being made from — only matters
+  // for priceHold's platformRestriction coupon check (see Coupon.
+  // platformRestriction's schema comment). Defaults to 'web' when omitted,
+  // so every pre-existing caller keeps behaving exactly as before.
+  platform?: 'app' | 'web';
   razorpay?: { orderId: string; paymentId: string; signature: string };
   // PhonePe has no client-reported signature to verify (see PhonePeService's
   // doc comment) — the guest's browser hands back only the merchantOrderId
@@ -265,7 +270,7 @@ export class BookingsService {
 
   /** Shared by quote() and create() — never trust a client-supplied amount,
    * always re-derive pricing server-side from the hold + live coupon/wallet state. */
-  private async priceHold(userId: string, holdId: string, couponCode?: string, requestedWalletCredit?: number, promoterRef?: string) {
+  private async priceHold(userId: string, holdId: string, couponCode?: string, requestedWalletCredit?: number, promoterRef?: string, platform: 'app' | 'web' = 'web') {
     const hold = await this.holds.get(holdId);
     if (hold.userId !== userId) throw new ForbiddenException('This hold belongs to a different session');
 
@@ -318,6 +323,11 @@ export class BookingsService {
       if (!couponRow) throw new BadRequestException('Invalid coupon code');
       if (couponRow.status !== 'active') throw new BadRequestException('This coupon is no longer active');
       if (couponRow.validTill < new Date()) throw new BadRequestException('This coupon has expired');
+      if (couponRow.platformRestriction && couponRow.platformRestriction !== platform) {
+        throw new BadRequestException(
+          couponRow.platformRestriction === 'app' ? 'This coupon is only valid in the Prebooze app' : 'This coupon is only valid on the Prebooze website',
+        );
+      }
       // an organizer's own coupon only ever applies to their events, and a
       // venue's own coupon only ever applies to events it hosts itself —
       // "all" scopes to all of *that owner's* events, not the whole platform
@@ -417,7 +427,7 @@ export class BookingsService {
    * first-time/per-user-limit), just surfaced ahead of time instead of only
    * discovered after a guest types a code and gets rejected. Only ever
    * returns codes this exact guest can actually use right now. */
-  async availableCoupons(userId: string, eventId: string) {
+  async availableCoupons(userId: string, eventId: string, platform: 'app' | 'web' = 'web') {
     const event = await this.prisma.event.findUnique({ where: { id: eventId } });
     if (!event) throw new NotFoundException('Event not found');
     const buyer = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
@@ -446,6 +456,7 @@ export class BookingsService {
 
     const eligible: { code: string; type: string; value: number; maxDiscount: number | null; description: string | null }[] = [];
     for (const c of candidates) {
+      if (c.platformRestriction && c.platformRestriction !== platform) continue;
       if (c.used >= c.usageLimit) continue;
       if (c.gender !== 'all' && normalizeGender(buyer.gender) !== normalizeGender(c.gender)) continue;
       if (c.firstTimeOnly) {
@@ -477,8 +488,8 @@ export class BookingsService {
   // build doesn't keep breaking while that work is still in progress
   // elsewhere (2026-10-14, build was failing on `main` with this
   // param accepted by the controller but not the service).
-  async quote(userId: string, holdId: string, couponCode?: string, walletCredit?: number, promoterRef?: string, returnUrlOverride?: string, _useSdk?: boolean) {
-    const p = await this.priceHold(userId, holdId, couponCode, walletCredit, promoterRef);
+  async quote(userId: string, holdId: string, couponCode?: string, walletCredit?: number, promoterRef?: string, returnUrlOverride?: string, _useSdk?: boolean, platform: 'app' | 'web' = 'web') {
+    const p = await this.priceHold(userId, holdId, couponCode, walletCredit, promoterRef, platform);
     // The RN guest app passes its own custom-scheme return URL
     // (prebooze-guest://checkout-return?...) so expo-web-browser's
     // openAuthSessionAsync can actually detect the redirect and close
@@ -566,6 +577,7 @@ export class BookingsService {
     promoterRef?: string;
     promoterVia?: string;
     payMethodId?: string;
+    platform?: 'app' | 'web';
   }) {
     await this.prisma.cart
       .updateMany({
@@ -582,6 +594,12 @@ export class BookingsService {
             promoterRef: input.promoterRef ?? null,
             promoterVia: input.promoterVia ?? null,
             payMethodId: input.payMethodId ?? null,
+            // Replayed by reconcilePayment/reconcilePhonePePayment below, which
+            // run from a gateway webhook with no request/header of their own —
+            // the platform a coupon was actually quoted under has to survive
+            // in this snapshot, or a webhook-recovered booking would silently
+            // re-check an app-only coupon as 'web' and fail.
+            platform: input.platform ?? 'web',
           } as unknown as Prisma.InputJsonValue,
         },
       })
@@ -622,6 +640,7 @@ export class BookingsService {
     const payload = cart?.bookingPayload as {
       mainGuest: string; mainGuestGender: string | null; age: number | null; whatsapp: string; guests: { name: string; gender?: string; whatsapp?: string }[];
       couponCode: string | null; walletCredit: number; promoterRef: string | null; promoterVia: string | null; payMethodId: string | null;
+      platform?: 'app' | 'web';
     } | null;
 
     if (!cart || !payload) {
@@ -650,6 +669,7 @@ export class BookingsService {
         promoterRef: payload.promoterRef ?? undefined,
         promoterVia: payload.promoterVia ?? undefined,
         payMethodId: payload.payMethodId ?? undefined,
+        platform: payload.platform ?? 'web',
         razorpay: { orderId, paymentId, signature },
       });
       await this.staffAlerts
@@ -688,6 +708,7 @@ export class BookingsService {
       // not a recovery fallback like the branch below.
       isOfflineOrgBooking?: boolean; offlineOrganizerId?: string; createdByUserId?: string;
       subtotal?: number; fee?: number; gstPct?: number; gstAmount?: number; igstAmount?: number; total?: number;
+      platform?: 'app' | 'web';
     } | null;
 
     if (!cart || !payload) {
@@ -726,6 +747,7 @@ export class BookingsService {
         promoterRef: payload.promoterRef ?? undefined,
         promoterVia: payload.promoterVia ?? undefined,
         payMethodId: payload.payMethodId ?? undefined,
+        platform: payload.platform ?? 'web',
         phonepe: { merchantOrderId },
       });
       await this.staffAlerts
@@ -789,7 +811,7 @@ export class BookingsService {
 
     let priced: Awaited<ReturnType<typeof this.priceHold>>;
     try {
-      priced = await this.priceHold(userId, input.holdId, input.couponCode, input.walletCredit, input.promoterRef);
+      priced = await this.priceHold(userId, input.holdId, input.couponCode, input.walletCredit, input.promoterRef, input.platform ?? 'web');
     } catch (e) {
       // PhonePe's real, full-page redirect can easily outlast the 8-min
       // Redis hold TTL (bank-app switch, guest hesitation, a slow network)
@@ -806,7 +828,7 @@ export class BookingsService {
       if (!cart || cart.userId !== userId) throw e;
       try {
         await this.holds.reopen(input.holdId, userId, cart.eventId, cart.qtyMap as Record<string, number>);
-        priced = await this.priceHold(userId, input.holdId, input.couponCode, input.walletCredit, input.promoterRef);
+        priced = await this.priceHold(userId, input.holdId, input.couponCode, input.walletCredit, input.promoterRef, input.platform ?? 'web');
       } catch (reopenErr) {
         // The hold expired AND the recovery attempt also failed (most
         // likely sold out in the meantime) — there's no PhonePe webhook

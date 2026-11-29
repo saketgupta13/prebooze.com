@@ -1811,6 +1811,14 @@ model Coupon {
   // Staff-facing note about what the code is for — shown to staff and on
   // the guest checkout screen, not enforced anywhere.
   description String?
+
+  // null = usable from either surface. 'app'/'web' = only honored when
+  // BookingsService.priceHold's platform param (sourced from the
+  // X-Client-Platform request header, defaulting to 'web' when absent)
+  // matches — e.g. PBAPP15, an app-download incentive that must not also
+  // work on the website. Also filters availableCoupons() so the checkout
+  // strip never shows a code the current surface can't redeem.
+  platformRestriction String?
 }
 
 /**

@@ -7,14 +7,21 @@ import { StaffAuthGuard } from '../admin/staff-auth.guard';
 import { PermissionGuard } from '../admin/permission.guard';
 import { RequirePermission } from '../admin/permission.decorator';
 
-type AuthedReq = { user: { sub: string } };
+type AuthedReq = { user: { sub: string }; headers?: { 'x-client-platform'?: string } };
 // Same shape TrackController uses for IP/UA — nginx sets X-Forwarded-For to
 // the real visitor IP (see deploy config), socket.remoteAddress is only a
 // local/direct-dev fallback.
 type AuthedReqWithMeta = AuthedReq & {
-  headers: { 'user-agent'?: string; 'x-forwarded-for'?: string };
+  headers: { 'user-agent'?: string; 'x-forwarded-for'?: string; 'x-client-platform'?: string };
   socket?: { remoteAddress?: string };
 };
+
+// prebooze-guest's apiFetch sends this on every request (see its client.ts);
+// the website sends nothing, which is exactly what should fall back to
+// 'web' — needed for Coupon.platformRestriction (see its schema comment).
+function platformOf(req: AuthedReq): 'app' | 'web' {
+  return req.headers?.['x-client-platform'] === 'app' ? 'app' : 'web';
+}
 
 @Controller()
 export class BookingsController {
@@ -70,7 +77,7 @@ export class BookingsController {
   @Get('bookings/coupons')
   @UseGuards(JwtAuthGuard)
   availableCoupons(@Req() req: AuthedReq, @Query('eventId') eventId: string) {
-    return this.bookings.availableCoupons(req.user.sub, eventId);
+    return this.bookings.availableCoupons(req.user.sub, eventId, platformOf(req));
   }
 
   /** Call before showing the Razorpay checkout widget — returns final pricing
@@ -78,7 +85,7 @@ export class BookingsController {
   @Post('bookings/quote')
   @UseGuards(JwtAuthGuard)
   quote(@Req() req: AuthedReq, @Body() body: { holdId: string; couponCode?: string; walletCredit?: number; promoterRef?: string; returnUrl?: string }) {
-    return this.bookings.quote(req.user.sub, body.holdId, body.couponCode, body.walletCredit, body.promoterRef, body.returnUrl);
+    return this.bookings.quote(req.user.sub, body.holdId, body.couponCode, body.walletCredit, body.promoterRef, body.returnUrl, undefined, platformOf(req));
   }
 
   /** Called right before the Razorpay checkout widget opens — snapshots the
@@ -89,7 +96,7 @@ export class BookingsController {
   @Post('bookings/prepare')
   @UseGuards(JwtAuthGuard)
   prepare(@Req() req: AuthedReq, @Body() body: Parameters<BookingsService['prepare']>[1]) {
-    return this.bookings.prepare(req.user.sub, body);
+    return this.bookings.prepare(req.user.sub, { ...body, platform: platformOf(req) });
   }
 
   /** Checkout's PhonePe-return page calls this when sessionStorage (where
@@ -106,7 +113,7 @@ export class BookingsController {
   @UseGuards(JwtAuthGuard)
   create(@Req() req: AuthedReqWithMeta, @Body() body: CreateBookingInput) {
     const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress;
-    return this.bookings.create(req.user.sub, body, { ip, userAgent: req.headers['user-agent'] });
+    return this.bookings.create(req.user.sub, { ...body, platform: platformOf(req) }, { ip, userAgent: req.headers['user-agent'] });
   }
 
   @Get('bookings')

@@ -112,6 +112,11 @@ export async function apiFetch<T>(
     method: options.method ?? (options.body ? 'POST' : 'GET'),
     headers: {
       'Content-Type': 'application/json',
+      // Lets the API tell an app request apart from a website one — e.g.
+      // Coupon.platformRestriction (an app-only promo like PBAPP15 must not
+      // also redeem on the website). The website sends nothing, which the
+      // API treats as 'web'.
+      'X-Client-Platform': 'app',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
