@@ -33,6 +33,7 @@ export default function Promos() {
   const [maxCap, setMaxCap] = useState('');
   const [gender, setGender] = useState('all');
   const [description, setDescription] = useState('');
+  const [platform, setPlatform] = useState<'' | 'app'>('');
 
   const load = () => {
     setLoading(true);
@@ -67,8 +68,9 @@ export default function Promos() {
         maxDiscount: ptype === 'percent' ? cap : undefined,
         gender,
         description: description.trim() || undefined,
+        platformRestriction: platform || null,
       });
-      setCode(''); setValue(''); setMaxCap(''); setGender('all'); setDescription('');
+      setCode(''); setValue(''); setMaxCap(''); setGender('all'); setDescription(''); setPlatform('');
       load();
     } catch (e2) {
       setErr(e2 instanceof LiveApiError ? e2.message : 'Failed to create');
@@ -101,6 +103,7 @@ export default function Promos() {
           <div key={p.id} className="trow" style={{ minWidth: 560 }}>
             <span style={{ flex: 1.2, fontWeight: 700 }}>
               {p.code}
+              {p.platformRestriction === 'app' && <Tag label="App only" cls="tag-green" />}
               {p.description && <span className="tiny muted" style={{ display: 'block', fontWeight: 400 }}>{p.description}</span>}
             </span>
             <span style={{ flex: 1.3 }} className="muted">{discountLabel(p)}</span>
@@ -172,6 +175,16 @@ export default function Promos() {
             </button>
           ))}
           <span className="tiny hint">· checked against verified profile gender at checkout</span>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="small" style={{ fontWeight: 700, color: '#c7cbb9' }}>Where it's redeemable:</span>
+          <button type="button" className={`chip ${platform === '' ? 'on' : ''}`} onClick={() => setPlatform('')}>
+            Web + App{platform === '' ? ' ✓' : ''}
+          </button>
+          <button type="button" className={`chip ${platform === 'app' ? 'on' : ''}`} onClick={() => setPlatform('app')}>
+            App only{platform === 'app' ? ' ✓' : ''}
+          </button>
+          <span className="tiny hint">· an app-only code (e.g. an app-download incentive) is rejected at website checkout</span>
         </div>
         <button type="submit" className="btn btn-pri" style={{ alignSelf: 'flex-start' }}>Create code</button>
         <div className="tiny hint">gender-targeted codes enable ladies-night pricing without separate tiers</div>

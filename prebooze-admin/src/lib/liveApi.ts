@@ -1569,16 +1569,21 @@ export interface LivePromo {
   gender: string;
   description: string | null;
   status: string;
+  // null = web + app, 'app' = app only, 'web' = website only. See
+  // prebooze-api's Coupon.platformRestriction schema comment.
+  platformRestriction: 'app' | 'web' | null;
 }
 export const livePromos = {
   list: () => liveFetch<LivePromo[]>('/admin/promos'),
   create: (body: {
     code: string; type: 'percent' | 'flat'; value: number; maxDiscount?: number; usageLimit?: number;
     perUserLimit?: number; eventScope?: string; validTill?: string; firstTimeOnly?: boolean; gender?: string; description?: string;
+    platformRestriction?: 'app' | 'web' | null;
   }) => liveFetch<LivePromo>('/admin/promos', { body }),
   update: (code: string, body: {
     value?: number; maxDiscount?: number; usageLimit?: number; perUserLimit?: number; eventScope?: string;
     validTill?: string; firstTimeOnly?: boolean; gender?: string; status?: 'active' | 'paused'; description?: string;
+    platformRestriction?: 'app' | 'web' | null;
   }) => liveFetch<LivePromo>(`/admin/promos/${code}`, { method: 'PATCH', body }),
   remove: (code: string) => liveFetch<{ ok: true }>(`/admin/promos/${code}`, { method: 'DELETE' }),
 };

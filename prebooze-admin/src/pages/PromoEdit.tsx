@@ -32,6 +32,7 @@ export default function PromoEdit() {
   const [applies, setApplies] = useState('all events');
   const [gender, setGender] = useState('all');
   const [description, setDescription] = useState('');
+  const [platform, setPlatform] = useState<'' | 'app'>('');
 
   const load = () => {
     if (!code) return;
@@ -49,6 +50,7 @@ export default function PromoEdit() {
           setApplies(p.firstTimeOnly ? 'first booking' : p.eventScope === 'all' ? 'all events' : p.eventScope);
           setGender(p.gender);
           setDescription(p.description ?? '');
+          setPlatform(p.platformRestriction === 'app' ? 'app' : '');
         }
       })
       .catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load'))
@@ -103,6 +105,7 @@ export default function PromoEdit() {
         firstTimeOnly: applies === 'first booking',
         gender,
         description: description.trim() || undefined,
+        platformRestriction: platform || null,
       });
       navigate('/promos');
     } catch (e2) {
@@ -173,6 +176,15 @@ export default function PromoEdit() {
           ))}
         </div>
         <div className="tiny hint">usage: {promo.used}/{promo.usageLimit} · checked against verified profile gender at checkout</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="small" style={{ fontWeight: 700, color: '#c7cbb9' }}>Where it's redeemable:</span>
+          <button type="button" className={`chip ${platform === '' ? 'on' : ''}`} onClick={() => setPlatform('')}>
+            Web + App{platform === '' ? ' ✓' : ''}
+          </button>
+          <button type="button" className={`chip ${platform === 'app' ? 'on' : ''}`} onClick={() => setPlatform('app')}>
+            App only{platform === 'app' ? ' ✓' : ''}
+          </button>
+        </div>
       </div>
 
       <div style={{ display: 'flex', gap: 10 }}>

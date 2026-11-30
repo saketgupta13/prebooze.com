@@ -13,13 +13,16 @@ export class PromosService {
     return this.prisma.coupon.findMany({ where: { organizerId: null }, orderBy: { validTill: 'desc' } });
   }
 
-  async create(body: { code?: string; type?: 'percent' | 'flat'; value?: number; maxDiscount?: number; usageLimit?: number; perUserLimit?: number; eventScope?: string; validTill?: string; firstTimeOnly?: boolean; gender?: string; description?: string }) {
+  async create(body: { code?: string; type?: 'percent' | 'flat'; value?: number; maxDiscount?: number; usageLimit?: number; perUserLimit?: number; eventScope?: string; validTill?: string; firstTimeOnly?: boolean; gender?: string; description?: string; platformRestriction?: 'app' | 'web' | null }) {
     if (!body.code?.trim()) throw new BadRequestException('code is required');
     const code = body.code.trim().toUpperCase();
     if (await this.prisma.coupon.findUnique({ where: { code } })) throw new BadRequestException(`${code} already exists`);
     if (body.type !== 'percent' && body.type !== 'flat') throw new BadRequestException('type must be "percent" or "flat"');
     const value = body.value ?? 10;
     if (body.type === 'percent' && value > 100) throw new BadRequestException('Percentage discount cannot exceed 100%');
+    if (body.platformRestriction && body.platformRestriction !== 'app' && body.platformRestriction !== 'web') {
+      throw new BadRequestException('platformRestriction must be "app", "web", or omitted');
+    }
 
     return this.prisma.coupon.create({
       data: {
@@ -34,18 +37,26 @@ export class PromosService {
         firstTimeOnly: body.firstTimeOnly ?? false,
         gender: body.gender ?? 'all',
         description: body.description?.trim() || undefined,
+        platformRestriction: body.platformRestriction || null,
         organizerId: null,
       },
     });
   }
 
-  async update(code: string, body: { value?: number; maxDiscount?: number; usageLimit?: number; perUserLimit?: number; eventScope?: string; validTill?: string; firstTimeOnly?: boolean; gender?: string; status?: 'active' | 'paused'; description?: string }) {
+  async update(code: string, body: { value?: number; maxDiscount?: number; usageLimit?: number; perUserLimit?: number; eventScope?: string; validTill?: string; firstTimeOnly?: boolean; gender?: string; status?: 'active' | 'paused'; description?: string; platformRestriction?: 'app' | 'web' | null }) {
     const promo = await this.prisma.coupon.findFirst({ where: { code: code.toUpperCase(), organizerId: null } });
     if (!promo) throw new NotFoundException('Promo not found');
-    const { validTill, ...rest } = body;
+    if (body.platformRestriction && body.platformRestriction !== 'app' && body.platformRestriction !== 'web') {
+      throw new BadRequestException('platformRestriction must be "app", "web", or omitted');
+    }
+    const { validTill, platformRestriction, ...rest } = body;
     return this.prisma.coupon.update({
       where: { id: promo.id },
-      data: { ...rest, ...(validTill ? { validTill: new Date(validTill) } : {}) },
+      data: {
+        ...rest,
+        ...(validTill ? { validTill: new Date(validTill) } : {}),
+        ...('platformRestriction' in body ? { platformRestriction: platformRestriction || null } : {}),
+      },
     });
   }
 
