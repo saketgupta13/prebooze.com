@@ -25,6 +25,7 @@ export default function Customers() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [query, setQuery] = useState('');
+  const [cityF, setCityF] = useState('all');
 
   const load = () => {
     setLoading(true);
@@ -41,14 +42,17 @@ export default function Customers() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
+  const cityOptions = useMemo(() => [...new Set(customers.map((c) => c.city).filter((c): c is string => !!c))].sort(), [customers]);
+
   const list = useMemo(() => {
     let l = customers;
+    if (cityF !== 'all') l = l.filter((c) => c.city === cityF);
     if (query.trim()) {
       const q = query.toLowerCase();
       l = l.filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q));
     }
     return l;
-  }, [customers, query]);
+  }, [customers, query, cityF]);
 
   const gate = useLiveGate(TITLE, session);
   if (gate) return gate;
@@ -64,7 +68,20 @@ export default function Customers() {
         <Link to="/customers/new" className="btn btn-pri btn-sm">+ Add customer</Link>
       </div>
 
-      <SearchBox value={query} onChange={setQuery} placeholder="name / phone…" style={{ maxWidth: 340 }} />
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <SearchBox value={query} onChange={setQuery} placeholder="name / phone…" style={{ maxWidth: 340 }} />
+        <select
+          className="chip"
+          style={{ appearance: 'none', cursor: 'pointer', background: cityF !== 'all' ? 'var(--green)' : 'var(--bg)', color: cityF !== 'all' ? 'var(--on-green)' : '#c7cbb9' }}
+          value={cityF}
+          onChange={(e) => setCityF(e.target.value)}
+        >
+          <option value="all">All cities ▾</option>
+          {cityOptions.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+      </div>
 
       <div className="tblwrap">
         <div className="thead" style={{ minWidth: 660 }}>
