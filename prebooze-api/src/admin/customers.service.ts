@@ -58,6 +58,7 @@ export class CustomersService {
         spend: s?._sum.total ?? 0,
         status: u.blocked ? 'blocked' : u.idVerified ? 'active' : 'unverified',
         segment: u.role || u.roleStatus ? 'organizers' : 'guests',
+        lastLoginPlatform: u.lastLoginPlatform || undefined,
       };
     });
   }

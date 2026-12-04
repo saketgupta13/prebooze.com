@@ -67,16 +67,17 @@ export default function Customers() {
       <SearchBox value={query} onChange={setQuery} placeholder="name / phone…" style={{ maxWidth: 340 }} />
 
       <div className="tblwrap">
-        <div className="thead" style={{ minWidth: 560 }}>
+        <div className="thead" style={{ minWidth: 660 }}>
           <span style={{ flex: 1.8 }}>Guest</span>
           <span style={{ flex: 0.8 }}>Gender</span>
           <span style={{ flex: 1 }}>City</span>
           <span style={{ flex: 1 }}>Bookings</span>
           <span style={{ flex: 1 }}>Spend</span>
+          <span style={{ flex: 1 }}>Last login</span>
           <span style={{ flex: 1 }}>Status</span>
         </div>
         {list.map((c) => (
-          <div key={c.id} className="trow clickable" style={{ minWidth: 560 }} onClick={() => navigate(`/customers/${c.id}`)}>
+          <div key={c.id} className="trow clickable" style={{ minWidth: 660 }} onClick={() => navigate(`/customers/${c.id}`)}>
             <span style={{ flex: 1.8, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               {c.name ? c.name : <span className="muted" style={{ fontWeight: 400, fontStyle: 'italic' }}>{c.phone}</span>}{' '}
               {c.verified && <CheckCircle2 size={14} style={{ color: 'var(--green)' }} />}
@@ -86,6 +87,7 @@ export default function Customers() {
             <span style={{ flex: 1 }} className="muted">{c.city || '—'}</span>
             <span style={{ flex: 1 }}>{c.bookings}</span>
             <span style={{ flex: 1 }}>₹{fmt(c.spend)}</span>
+            <span style={{ flex: 1 }} className="muted">{c.lastLoginPlatform ? (c.lastLoginPlatform === 'app' ? 'App' : 'Website') : '—'}</span>
             <span style={{ flex: 1 }}><Tag {...CUSTOMER_STATUS[c.status]} /></span>
           </div>
         ))}

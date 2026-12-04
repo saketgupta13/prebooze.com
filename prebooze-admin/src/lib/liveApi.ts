@@ -572,6 +572,9 @@ export interface LiveCustomer {
   spend: number;
   status: 'active' | 'unverified' | 'blocked';
   segment: 'guests' | 'organizers';
+  // Which surface this guest most recently logged in from — see User.
+  // lastLoginPlatform's own schema comment.
+  lastLoginPlatform?: string;
 }
 /** Full profile — admin-only detail view (GET /admin/customers/:id).
  * Organizers never get this shape; they only ever see the basic
@@ -596,10 +599,8 @@ export interface LiveCustomerDetail extends LiveCustomer {
   profilePct: number;
   joined: string;
   blocked: boolean;
-  // Which surface this guest most recently logged in from — see User.
-  // lastLoginPlatform's own schema comment. Absent for an account that
-  // predates this field and hasn't logged in since.
-  lastLoginPlatform?: string;
+  // lastLoginPlatform already comes from LiveCustomer above; lastLoginAt
+  // (exact timestamp) is only ever returned on this full-detail shape.
   lastLoginAt?: string;
 }
 export const liveCustomers = {
