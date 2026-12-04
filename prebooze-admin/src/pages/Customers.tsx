@@ -26,6 +26,7 @@ export default function Customers() {
   const [err, setErr] = useState('');
   const [query, setQuery] = useState('');
   const [cityF, setCityF] = useState('all');
+  const [platformF, setPlatformF] = useState('all');
 
   const load = () => {
     setLoading(true);
@@ -47,12 +48,13 @@ export default function Customers() {
   const list = useMemo(() => {
     let l = customers;
     if (cityF !== 'all') l = l.filter((c) => c.city === cityF);
+    if (platformF !== 'all') l = l.filter((c) => (c.lastLoginPlatform || 'none') === platformF);
     if (query.trim()) {
       const q = query.toLowerCase();
       l = l.filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q));
     }
     return l;
-  }, [customers, query, cityF]);
+  }, [customers, query, cityF, platformF]);
 
   const gate = useLiveGate(TITLE, session);
   if (gate) return gate;
@@ -81,6 +83,20 @@ export default function Customers() {
             <option key={c} value={c}>{c}</option>
           ))}
         </select>
+        <select
+          className="chip"
+          style={{ appearance: 'none', cursor: 'pointer', background: platformF !== 'all' ? 'var(--green)' : 'var(--bg)', color: platformF !== 'all' ? 'var(--on-green)' : '#c7cbb9' }}
+          value={platformF}
+          onChange={(e) => setPlatformF(e.target.value)}
+        >
+          <option value="all">All platforms ▾</option>
+          <option value="app">App</option>
+          <option value="web">Website</option>
+          <option value="none">Never logged in</option>
+        </select>
+        <span className="tiny hint">
+          {list.length === customers.length ? `${customers.length} customers` : `${list.length} of ${customers.length} customers`}
+        </span>
       </div>
 
       <div className="tblwrap">
