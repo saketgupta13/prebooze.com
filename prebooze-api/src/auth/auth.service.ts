@@ -418,7 +418,12 @@ export class AuthService {
       'name', 'username', 'email', 'city', 'state', 'country', 'pincode', 'dob', 'gender', 'profession', 'languages',
       'bio', 'socials', 'socialLinks', 'interests', 'attendanceVisibility', 'autoRenew', 'avatarUrl',
     ];
-    for (const k of allowed) if (k in patch) data[k] = patch[k];
+    // A stray trailing/leading space (e.g. "Hyderabad ") makes this city
+    // look like a second, distinct city everywhere it's grouped by exact
+    // string — found as real data (2 Hyderabad + 2 Nagpur rows) via the
+    // admin customers city filter showing duplicates. Only trims strings;
+    // non-string values (socialLinks, interests, autoRenew, ...) pass through.
+    for (const k of allowed) if (k in patch) data[k] = typeof patch[k] === 'string' ? (patch[k] as string).trim() : patch[k];
 
     // Username follows the name on every real change here — explicit
     // real-user decision 2026-11-27, same policy as verifyOtp()'s own

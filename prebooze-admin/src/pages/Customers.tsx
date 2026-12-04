@@ -43,11 +43,14 @@ export default function Customers() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  const cityOptions = useMemo(() => [...new Set(customers.map((c) => c.city).filter((c): c is string => !!c))].sort(), [customers]);
+  // Trimmed — city is free text the guest typed themselves at signup, and a
+  // stray trailing space (real data: 2 Hyderabad + 2 Nagpur rows) makes an
+  // exact-match Set show the same city twice otherwise.
+  const cityOptions = useMemo(() => [...new Set(customers.map((c) => c.city?.trim()).filter((c): c is string => !!c))].sort(), [customers]);
 
   const list = useMemo(() => {
     let l = customers;
-    if (cityF !== 'all') l = l.filter((c) => c.city === cityF);
+    if (cityF !== 'all') l = l.filter((c) => c.city?.trim() === cityF);
     if (platformF !== 'all') l = l.filter((c) => (c.lastLoginPlatform || 'none') === platformF);
     if (query.trim()) {
       const q = query.toLowerCase();
