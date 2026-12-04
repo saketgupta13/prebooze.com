@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
-  liveAnalytics, FUNNEL_STAGES, LiveApiError,
+  liveAnalytics, liveAppDownloads, FUNNEL_STAGES, LiveApiError,
   type FunnelStageCount, type AnalyticsBucket, type AnalyticsFilters, type AnalyticsRealtime, type LiveAnalytics,
+  type LiveAppDownloads, type LivePlatformDownloads,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
@@ -49,6 +50,68 @@ const RANGE_PRESETS: Record<string, () => { from: string; to: string }> = {
     return { from: toDateInput(firstOfPrevMonth), to: toDateInput(lastOfPrevMonth) };
   },
 };
+
+/** Real Play Store / App Store install numbers — a separate fetch from
+ * the rest of this page's booking-funnel data (different source entirely:
+ * Play Console's download-reports bucket + App Store Connect's Analytics
+ * Reports API, see AppDownloadsService), so it owns its own loading state
+ * rather than getting tangled in the funnel filters above. */
+function AppDownloadsCard() {
+  const [data, setData] = useState<LiveAppDownloads | null>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    liveAppDownloads
+      .overview()
+      .then(setData)
+      .catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load app downloads'));
+  }, []);
+
+  const tile = (label: string, d: LivePlatformDownloads) => (
+    <div className="card" style={{ flex: 1, minWidth: 180 }}>
+      <div className="tiny muted">{label}</div>
+      {d.status === 'pending' ? (
+        <div className="tiny hint" style={{ marginTop: 6 }}>
+          Still generating — check back {label.startsWith('iOS') ? 'in a day or two' : 'shortly'}
+        </div>
+      ) : (
+        <>
+          <div className="display" style={{ fontWeight: 800, fontSize: 28 }}>{d.total.toLocaleString('en-IN')}</div>
+          <div className="tiny hint">lifetime downloads{d.activeInstalls != null ? ` · ${d.activeInstalls.toLocaleString('en-IN')} active` : ''}</div>
+        </>
+      )}
+    </div>
+  );
+
+  const trend = (d: LivePlatformDownloads) =>
+    d.status === 'ok' && d.last30Days.length > 1
+      ? { points: d.last30Days.map((p) => p.installs), labels: d.last30Days.map((p) => p.date.slice(5)) }
+      : null;
+
+  return (
+    <div className="card" style={{ borderColor: 'var(--green)' }}>
+      <div className="display" style={{ fontWeight: 700, marginBottom: 10 }}>App downloads</div>
+      {err && <div className="tiny" style={{ color: 'var(--red)' }}>{err}</div>}
+      {!data && !err && <div className="tiny muted">Loading…</div>}
+      {data && (
+        <>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {tile('Android — Organizer app', data.android.partners)}
+            {tile('Android — Guest app', data.android.guest)}
+            {tile('iOS — Organizer app', data.ios.partners)}
+            {tile('iOS — Guest app', data.ios.guest)}
+          </div>
+          {trend(data.android.guest) && (
+            <div style={{ marginTop: 14 }}>
+              <div className="tiny hint" style={{ marginBottom: 4 }}>Android guest app — daily installs, last 30 days</div>
+              <LineChart series={[{ label: 'Installs', color: '#9be13d', points: trend(data.android.guest)!.points }]} height={90} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 function csvCell(v: string | number) {
   return typeof v === 'number' ? String(v) : `"${v.replace(/"/g, '""')}"`;
@@ -221,6 +284,8 @@ export default function Analytics() {
         confirmed Booking rows, not funnel estimates. Still no ad-spend integration — just what's actually tracked
         here.
       </p>
+
+      <AppDownloadsCard />
 
       <div className="card" style={{ borderColor: 'var(--green)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>

@@ -33,6 +33,8 @@ import { AdminSubscriptionsController } from './admin-subscriptions.controller';
 import { AdminLeadsController, LeadDraftController } from './leads.controller';
 import { AdminSettlementsController } from './settlements.controller';
 import { AdminSupportTicketsController } from './support-tickets.controller';
+import { AppDownloadsController } from './app-downloads.controller';
+import { AppDownloadsService } from './app-downloads.service';
 import { JwtAuthGuard } from '../auth/jwt.guard';
 import { StaffAuthService } from './staff-auth.service';
 import { StaffService } from './staff.service';
@@ -135,8 +137,10 @@ import { redisProvider } from '../redis.provider';
     LeadDraftController,
     AdminSettlementsController,
     AdminSupportTicketsController,
+    AppDownloadsController,
   ],
   providers: [
+    AppDownloadsService,
     JwtAuthGuard,
     StaffAuthService,
     StaffService,

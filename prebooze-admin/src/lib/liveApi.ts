@@ -759,6 +759,20 @@ export const liveDashboard = {
   },
 };
 
+export interface LivePlatformDownloads {
+  total: number;
+  activeInstalls: number | null;
+  last30Days: { date: string; installs: number }[];
+  status: 'ok' | 'pending';
+}
+export interface LiveAppDownloads {
+  android: { partners: LivePlatformDownloads; guest: LivePlatformDownloads };
+  ios: { partners: LivePlatformDownloads; guest: LivePlatformDownloads };
+}
+export const liveAppDownloads = {
+  overview: () => liveFetch<LiveAppDownloads>('/admin/app-downloads'),
+};
+
 export interface LiveFinance {
   commissionIncome: number;
   feeIncome: number;
