@@ -17,4 +17,10 @@ export class AppDownloadsController {
   get() {
     return this.appDownloads.overview();
   }
+
+  @Get('cities')
+  @RequirePermission('Analytics', 'view')
+  cities() {
+    return this.appDownloads.citiesBreakdown();
+  }
 }

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createSign } from 'crypto';
 import { readFileSync } from 'fs';
 import { gunzipSync } from 'zlib';
+import { PrismaService } from '../prisma.service';
 
 const ANDROID_PACKAGES = { partners: 'com.prebooze.partners', guest: 'com.prebooze.guest' } as const;
 const IOS_APP_IDS = { partners: '6820904147', guest: '6830486402' } as const;
@@ -17,8 +18,16 @@ interface DailyPoint {
 export interface PlatformDownloads {
   total: number;
   activeInstalls: number | null;
-  last30Days: DailyPoint[];
+  // Full daily history for every day the store has reported, not just a
+  // trailing window — the store's own export is small enough (one row per
+  // day since the app's first report) that truncating it hid real data.
+  history: DailyPoint[];
   status: 'ok' | 'pending';
+}
+
+export interface CityInstalls {
+  city: string;
+  count: number;
 }
 
 const b64url = (buf: Buffer | string) => Buffer.from(buf).toString('base64url');
@@ -55,9 +64,30 @@ export class AppDownloadsService {
     };
   }
 
+  constructor(private prisma: PrismaService) {}
+
   private failed(e: unknown): PlatformDownloads {
     this.log.error('app-downloads fetch failed', e as Error);
-    return { total: 0, activeInstalls: null, last30Days: [], status: 'pending' };
+    return { total: 0, activeInstalls: null, history: [], status: 'pending' };
+  }
+
+  /** City breakdown of INSTALLED guests, not raw downloads — neither store
+   * exposes city-level download data (country is the finest grain either
+   * gives developers), so this joins the same real signal the push
+   * broadcast audience uses: a registered app:'guest' PushToken, by that
+   * user's self-reported City. Narrower than true downloads (misses
+   * installs that never logged in / registered a token) but it's real,
+   * identifiable data, not a guess. */
+  async citiesBreakdown(): Promise<CityInstalls[]> {
+    const tokens = await this.prisma.pushToken.findMany({ where: { app: 'guest' }, select: { userId: true }, distinct: ['userId'] });
+    if (!tokens.length) return [];
+    const users = await this.prisma.user.findMany({ where: { id: { in: tokens.map((t) => t.userId) } }, select: { city: true } });
+    const counts = new Map<string, number>();
+    for (const u of users) {
+      const city = u.city?.trim() || 'Unknown';
+      counts.set(city, (counts.get(city) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([city, count]) => ({ city, count })).sort((a, b) => b.count - a.count);
   }
 
   // ---------- Android ----------
@@ -134,7 +164,7 @@ export class AppDownloadsService {
     }
     rows.sort((a, b) => a.date.localeCompare(b.date));
     const total = rows.reduce((sum, r) => sum + r.installs, 0);
-    return { total, activeInstalls, last30Days: rows.slice(-30), status: 'ok' };
+    return { total, activeInstalls, history: rows, status: 'ok' };
   }
 
   // ---------- iOS ----------
@@ -213,7 +243,7 @@ export class AppDownloadsService {
     const instances = (await instancesRes.json()) as { data: { id: string; attributes: { processingDate: string } }[] };
     if (!instances.data.length) {
       // Apple hasn't generated the first instance yet — normal for ~24-48h after the request was created.
-      return { total: 0, activeInstalls: null, last30Days: [], status: 'pending' };
+      return { total: 0, activeInstalls: null, history: [], status: 'pending' };
     }
 
     const rows: DailyPoint[] = [];
@@ -246,6 +276,6 @@ export class AppDownloadsService {
     }
     rows.sort((a, b) => a.date.localeCompare(b.date));
     const total = rows.reduce((sum, r) => sum + r.installs, 0);
-    return { total, activeInstalls: null, last30Days: rows.slice(-30), status: 'ok' };
+    return { total, activeInstalls: null, history: rows, status: 'ok' };
   }
 }

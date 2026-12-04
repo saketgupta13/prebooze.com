@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   liveAnalytics, liveAppDownloads, FUNNEL_STAGES, LiveApiError,
   type FunnelStageCount, type AnalyticsBucket, type AnalyticsFilters, type AnalyticsRealtime, type LiveAnalytics,
-  type LiveAppDownloads, type LivePlatformDownloads,
+  type LiveAppDownloads, type LivePlatformDownloads, type LiveCityInstalls,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
@@ -58,6 +58,7 @@ const RANGE_PRESETS: Record<string, () => { from: string; to: string }> = {
  * rather than getting tangled in the funnel filters above. */
 function AppDownloadsCard() {
   const [data, setData] = useState<LiveAppDownloads | null>(null);
+  const [cities, setCities] = useState<LiveCityInstalls[] | null>(null);
   const [err, setErr] = useState('');
 
   useEffect(() => {
@@ -65,6 +66,7 @@ function AppDownloadsCard() {
       .overview()
       .then(setData)
       .catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load app downloads'));
+    liveAppDownloads.cities().then(setCities).catch(() => {});
   }, []);
 
   const tile = (label: string, d: LivePlatformDownloads) => (
@@ -84,9 +86,11 @@ function AppDownloadsCard() {
   );
 
   const trend = (d: LivePlatformDownloads) =>
-    d.status === 'ok' && d.last30Days.length > 1
-      ? { points: d.last30Days.map((p) => p.installs), labels: d.last30Days.map((p) => p.date.slice(5)) }
+    d.status === 'ok' && d.history.length > 1
+      ? { points: d.history.map((p) => p.installs), labels: d.history.map((p) => p.date.slice(5)) }
       : null;
+
+  const cityTotal = cities?.reduce((sum, c) => sum + c.count, 0) ?? 0;
 
   return (
     <div className="card" style={{ borderColor: 'var(--green)' }}>
@@ -103,10 +107,31 @@ function AppDownloadsCard() {
           </div>
           {trend(data.android.guest) && (
             <div style={{ marginTop: 14 }}>
-              <div className="tiny hint" style={{ marginBottom: 4 }}>Android guest app — daily installs, last 30 days</div>
+              <div className="tiny hint" style={{ marginBottom: 4 }}>Android guest app — daily installs, full history ({data.android.guest.history.length} day{data.android.guest.history.length === 1 ? '' : 's'} reported)</div>
               <LineChart series={[{ label: 'Installs', color: '#9be13d', points: trend(data.android.guest)!.points }]} height={90} />
             </div>
           )}
+          <div style={{ marginTop: 16 }}>
+            <div className="tiny hint" style={{ marginBottom: 6 }}>
+              Installed guests by city — not store downloads (neither Play Store nor App Store reports city, only country).
+              This is guests who installed the app, logged in, and have a city on their profile.
+            </div>
+            {cities === null && <div className="tiny muted">Loading…</div>}
+            {cities && cities.length === 0 && <div className="tiny muted">No installed guests with a profile city yet.</div>}
+            {cities && cities.length > 0 && (
+              <div className="stack" style={{ gap: 4 }}>
+                {cities.map((c) => (
+                  <div key={c.city} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="tiny" style={{ width: 110, flexShrink: 0 }}>{c.city}</span>
+                    <div style={{ flex: 1, background: 'var(--border)', borderRadius: 4, height: 8, overflow: 'hidden' }}>
+                      <div style={{ width: `${cityTotal ? (c.count / cityTotal) * 100 : 0}%`, background: 'var(--green)', height: '100%' }} />
+                    </div>
+                    <span className="tiny muted" style={{ width: 30, textAlign: 'right', flexShrink: 0 }}>{c.count}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

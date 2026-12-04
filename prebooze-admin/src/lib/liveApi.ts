@@ -768,15 +768,17 @@ export const liveDashboard = {
 export interface LivePlatformDownloads {
   total: number;
   activeInstalls: number | null;
-  last30Days: { date: string; installs: number }[];
+  history: { date: string; installs: number }[];
   status: 'ok' | 'pending';
 }
 export interface LiveAppDownloads {
   android: { partners: LivePlatformDownloads; guest: LivePlatformDownloads };
   ios: { partners: LivePlatformDownloads; guest: LivePlatformDownloads };
 }
+export interface LiveCityInstalls { city: string; count: number; }
 export const liveAppDownloads = {
   overview: () => liveFetch<LiveAppDownloads>('/admin/app-downloads'),
+  cities: () => liveFetch<LiveCityInstalls[]>('/admin/app-downloads/cities'),
 };
 
 export interface LiveFinance {
