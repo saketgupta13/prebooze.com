@@ -20,6 +20,7 @@ import { displayTierPrice, tierCountdownLabel } from '../../lib/ticketTierPricin
 import { useTicker } from '../../lib/useTicker';
 import { captureCart, clearResumeCart } from '../../lib/cartTracker';
 import { trackPurchase } from '../../lib/analytics';
+import { funnel } from '../../lib/funnel';
 import { haptics } from '../../lib/haptics';
 import { scheduleEventDayNotification } from '../../lib/eventDayNotification';
 import { sanitizeName, sanitizePhoneDigits, isValidName, isValidWhatsapp } from '../../lib/attendeeValidation';
@@ -106,6 +107,7 @@ export default function CheckoutScreen() {
   useEffect(() => {
     if (!event) return;
     bookingsApi.availableCoupons(event.id).then(setAvailCoupons).catch(() => setAvailCoupons([]));
+    funnel('checkout_viewed', { eventId: event.id });
   }, [event?.id]);
 
   // Real lookup — the referral banner only shows once the shared promoter
@@ -347,6 +349,7 @@ export default function CheckoutScreen() {
       if (!(q.total > 0 && q.phonepeRedirectUrl && q.phonepeMerchantOrderId)) {
         const booking = await bookingsApi.create({ holdId, ...payload });
         clearResumeCart();
+        funnel('booking_completed', { eventId: event?.id, meta: { bookingId: booking.id } });
         trackPurchase({
           id: booking.id, total: booking.total, tierId: booking.tierId, tierName: booking.tierName,
           eventTitle: booking.event?.title ?? event?.title, qty: booking.qty, tierPrice: booking.qty ? booking.subtotal / booking.qty : booking.subtotal,
@@ -363,7 +366,9 @@ export default function CheckoutScreen() {
       // guaranteed to win that race on every OS/browser combination. Never
       // blocks the actual payment — swallowed below either way.
       await bookingsApi.prepare({ holdId, ...payload }).catch(() => {});
+      funnel('payment_widget_opened', { eventId: event?.id });
       const result = await WebBrowser.openAuthSessionAsync(q.phonepeRedirectUrl, returnUrl).catch(() => null);
+      funnel('payment_submitted', { eventId: event?.id });
       // iOS reports two distinct manual-close types — 'cancel' (confirmed
       // via the OS's own native "Cancel"/"Cancel Sign In?" flow, verified
       // directly against expo-web-browser's native source: ASWebAuthentication
@@ -416,6 +421,7 @@ export default function CheckoutScreen() {
         // Only fired for the booking this exact call actually created/found
         // just now, never on a re-render — `pay()` only runs once per tap,
         // so there's no risk of double-counting the same purchase.
+        funnel('booking_completed', { eventId: event?.id, meta: { bookingId: booking.id } });
         trackPurchase({
           id: booking.id, total: booking.total, tierId: booking.tierId, tierName: booking.tierName,
           eventTitle: booking.event?.title ?? event?.title, qty: booking.qty, tierPrice: booking.qty ? booking.subtotal / booking.qty : booking.subtotal,

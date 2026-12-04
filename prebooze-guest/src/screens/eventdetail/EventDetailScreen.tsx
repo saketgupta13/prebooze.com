@@ -23,6 +23,7 @@ import { platform } from '../../api/platform';
 import { htmlToPlainText } from '../../lib/richtext';
 import { eventPath, absoluteUrl } from '../../lib/urls';
 import { recordEventView } from '../../lib/recentlyViewed';
+import { funnel } from '../../lib/funnel';
 import { Button, IconButton, Muted, Screen, Txt } from '../../components/ui';
 import { colors, fontFamily, fontSize, radius, spacing } from '../../theme/tokens';
 import type { RootStackParamList } from '../../navigation/types';
@@ -76,6 +77,7 @@ export default function EventDetailScreen() {
         const ev = await catalog.event(route.params.slug);
         setEvent(ev);
         recordEventView(ev).catch(() => {});
+        funnel('event_viewed', { eventId: ev.id, meta: route.params.ref ? { promoterRef: route.params.ref, promoterVia: route.params.via ?? undefined } : undefined });
         const social_ = await social.mySocialState().catch(() => null);
         if (social_) {
           setFollowingKeys(new Set(social_.following));
@@ -179,6 +181,7 @@ export default function EventDetailScreen() {
     if (!event) return;
     if (totalQty === 0) return;
     const selected = Object.fromEntries(Object.entries(qty).filter(([, n]) => n > 0));
+    funnel('book_clicked', { eventId: event.id, meta: route.params.ref ? { promoterRef: route.params.ref, promoterVia: route.params.via ?? undefined } : undefined });
     setTicketSheetOpen(false);
     navigation.navigate('Checkout', {
       eventSlug: event.slug,

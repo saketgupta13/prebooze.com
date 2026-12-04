@@ -7,6 +7,7 @@ import { takePendingReferral } from '../lib/pendingReferral';
 import { referrals } from '../api/wallet';
 import { cacheUser, clearCachedUser, getCachedUser } from '../lib/userCache';
 import { trackAuth, trackUserId } from '../lib/analytics';
+import { funnel } from '../lib/funnel';
 import type { User } from '../types';
 
 interface AuthContextValue {
@@ -81,7 +82,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
-  const requestOtp = useCallback((phone: string) => auth.requestOtp(phone), []);
+  const requestOtp = useCallback((phone: string) => {
+    funnel('otp_requested');
+    return auth.requestOtp(phone);
+  }, []);
 
   const verifyOtp = useCallback(async (requestId: string, code: string, name?: string) => {
     const { token, user: u, isNew } = await auth.verifyOtp(requestId, code, name);
@@ -90,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     cacheUser(u);
     trackUserId(u.username || null);
     trackAuth(isNew);
+    funnel('otp_verified');
     // Never prompts here if already denied — just asks once per real need,
     // same as the organizer app's identical OTP-verify-time prompt.
     await Notifications.requestPermissionsAsync().catch(() => ({}));
