@@ -9,6 +9,22 @@ import { CheckCircle2 } from 'lucide-react';
 const TITLE = 'Customers';
 const fmt = (n: number) => Math.round(n).toLocaleString('en-IN');
 
+// Persisted across navigation (sessionStorage, not the URL) — the "←
+// Customers" back link on the detail page goes to a plain /customers with
+// no query string, so URL params alone wouldn't survive that round trip.
+// Session-scoped only: a fresh tab/login starts clean rather than carrying
+// over a filter from days ago.
+const FILTERS_KEY = 'prebooze-admin:customers-filters';
+function loadSavedFilters(): { query: string; cityF: string; platformF: string } {
+  try {
+    const raw = sessionStorage.getItem(FILTERS_KEY);
+    if (raw) return { query: '', cityF: 'all', platformF: 'all', ...JSON.parse(raw) };
+  } catch {
+    // sessionStorage unavailable (private window, etc.) — fall through to defaults
+  }
+  return { query: '', cityF: 'all', platformF: 'all' };
+}
+
 /** Real customer directory — guests only. Organizer/venue/lineup/promoter
  * accounts already have their own dedicated admin sections (Organizers,
  * Venues, Lineups, Promoters) with the role-specific fields this table
@@ -24,9 +40,18 @@ export default function Customers() {
   const [customers, setCustomers] = useState<LiveCustomer[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
-  const [query, setQuery] = useState('');
-  const [cityF, setCityF] = useState('all');
-  const [platformF, setPlatformF] = useState('all');
+  const [saved] = useState(loadSavedFilters);
+  const [query, setQuery] = useState(saved.query);
+  const [cityF, setCityF] = useState(saved.cityF);
+  const [platformF, setPlatformF] = useState(saved.platformF);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(FILTERS_KEY, JSON.stringify({ query, cityF, platformF }));
+    } catch {
+      // sessionStorage unavailable — filters just won't survive this navigation, no crash
+    }
+  }, [query, cityF, platformF]);
 
   const load = () => {
     setLoading(true);
