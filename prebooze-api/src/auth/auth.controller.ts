@@ -38,10 +38,18 @@ export class AuthController {
   @Post('auth/verify')
   verify(
     @Body() dto: VerifyOtpDto,
-    @Req() req: { headers: { 'user-agent'?: string; 'x-forwarded-for'?: string }; socket?: { remoteAddress?: string } },
+    @Req()
+    req: {
+      headers: { 'user-agent'?: string; 'x-forwarded-for'?: string; 'x-client-platform'?: string };
+      socket?: { remoteAddress?: string };
+    },
   ) {
     const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress;
-    return this.auth.verifyOtp(dto.requestId, dto.code, dto.name, { ip, userAgent: req.headers['user-agent'], marketingConsent: dto.marketingConsent });
+    // Same X-Client-Platform convention as BookingsController's platformOf —
+    // prebooze-guest's apiFetch sends 'app' on every request, the website
+    // sends nothing, which falls back to 'web'. See User.lastLoginPlatform.
+    const platform: 'app' | 'web' = req.headers['x-client-platform'] === 'app' ? 'app' : 'web';
+    return this.auth.verifyOtp(dto.requestId, dto.code, dto.name, { ip, userAgent: req.headers['user-agent'], marketingConsent: dto.marketingConsent, platform });
   }
 
   @Post('auth/logout')

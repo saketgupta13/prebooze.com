@@ -244,6 +244,13 @@ export default function CustomerDetail() {
             <div><span className="muted tiny">ID verified</span><div>{customer.idVerified ? 'Yes' : 'No'}</div></div>
             <div><span className="muted tiny">Profile complete</span><div>{customer.profilePct}%</div></div>
             <div><span className="muted tiny">Joined</span><div>{customer.joined}</div></div>
+            <div>
+              <span className="muted tiny">Last logged in via</span>
+              <div>
+                {customer.lastLoginPlatform ? (customer.lastLoginPlatform === 'app' ? 'App' : 'Website') : '—'}
+                {customer.lastLoginAt && <span className="muted tiny"> · {new Date(customer.lastLoginAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>}
+              </div>
+            </div>
           </div>
         )}
         {!editing && customer.bio && (

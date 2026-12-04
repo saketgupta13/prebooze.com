@@ -82,6 +82,14 @@ model User {
   // old session can't keep acting as this account after deletion.
   deletedAt     DateTime?
 
+  // Which surface this guest most recently logged in from — 'web' or 'app',
+  // set in AuthService.verifyOtp from the same X-Client-Platform header
+  // Coupon.platformRestriction already relies on (see its schema comment).
+  // Only ever reflects the most recent login, not "has ever used both" —
+  // a guest who logs in on web after using the app just overwrites this.
+  lastLoginPlatform String?
+  lastLoginAt       DateTime?
+
   // one number = one elevated role (enforced in service layer too).
   // `role` is only ever set by an admin approving a KycSubmission — never
   // directly by the user — so it doubles as "is this role actually live".

@@ -596,6 +596,11 @@ export interface LiveCustomerDetail extends LiveCustomer {
   profilePct: number;
   joined: string;
   blocked: boolean;
+  // Which surface this guest most recently logged in from — see User.
+  // lastLoginPlatform's own schema comment. Absent for an account that
+  // predates this field and hasn't logged in since.
+  lastLoginPlatform?: string;
+  lastLoginAt?: string;
 }
 export const liveCustomers = {
   list: (segment?: 'guests' | 'organizers') => liveFetch<LiveCustomer[]>('/admin/customers' + (segment ? `?segment=${segment}` : '')),

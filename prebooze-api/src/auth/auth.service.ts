@@ -162,7 +162,7 @@ export class AuthService {
     return known?.name ? { ...base, existingName: known.name } : base;
   }
 
-  async verifyOtp(requestId: string, code: string, name?: string, reqMeta?: { ip?: string; userAgent?: string; marketingConsent?: boolean }) {
+  async verifyOtp(requestId: string, code: string, name?: string, reqMeta?: { ip?: string; userAgent?: string; marketingConsent?: boolean; platform?: 'app' | 'web' }) {
     const key = `otp:${requestId}`;
     const raw = await this.redis.get(key);
     if (!raw) throw new UnauthorizedException('OTP expired — request a new one');
@@ -243,6 +243,13 @@ export class AuthService {
     await this.prisma.orgStaff.updateMany({ where: { phone: user.phone, userId: null }, data: { userId: user.id } });
     // Same idea, for a venue's own hosting-team invites (VenueTeamService.addStaff).
     await this.prisma.venueStaff.updateMany({ where: { phone: user.phone, userId: null }, data: { userId: user.id } });
+
+    // Recorded on every login, new or returning — see User.lastLoginPlatform's
+    // own schema comment for why this only ever reflects the most recent one.
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginPlatform: reqMeta?.platform ?? 'web', lastLoginAt: new Date() },
+    });
 
     const token = await this.jwt.signAsync({ sub: user.id, phone: user.phone });
     // Server-side mirror of the browser Pixel's CompleteRegistration event

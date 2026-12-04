@@ -97,6 +97,8 @@ export class CustomersService {
       profilePct: user.profilePct,
       joined: user.createdAt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
       blocked: user.blocked,
+      lastLoginPlatform: user.lastLoginPlatform || undefined,
+      lastLoginAt: user.lastLoginAt ?? undefined,
       bookings: stats._count.id,
       spend: stats._sum.total ?? 0,
       status: user.blocked ? 'blocked' : user.idVerified ? 'active' : 'unverified',
