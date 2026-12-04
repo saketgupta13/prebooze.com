@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Send } from 'lucide-react';
 import { liveBroadcast, LiveApiError } from '../lib/liveApi';
-import type { LiveBroadcastAudienceType, LiveBroadcastLog } from '../lib/liveApi';
+import type { LiveBroadcastAudienceType, LiveBroadcastLog, LiveBroadcastAudienceBreakdown } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
 
@@ -39,7 +39,7 @@ export default function PushBroadcast() {
   const [eventSlug, setEventSlug] = useState('');
   const [followeeKey, setFoloweeKey] = useState('');
   const [scheduledFor, setScheduledFor] = useState('');
-  const [audience, setAudience] = useState<number | null>(null);
+  const [audience, setAudience] = useState<LiveBroadcastAudienceBreakdown | null>(null);
   const [audienceLoading, setAudienceLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState('');
@@ -61,7 +61,7 @@ export default function PushBroadcast() {
     setAudienceLoading(true);
     const t = setTimeout(() => {
       liveBroadcast.audience({ audienceType, city: city.trim() || undefined, eventSlug: eventSlug.trim() || undefined, followeeKey: followeeKey.trim() || undefined })
-        .then((r) => setAudience(r.count))
+        .then(setAudience)
         .catch(() => setAudience(null))
         .finally(() => setAudienceLoading(false));
     }, 300);
@@ -79,7 +79,7 @@ export default function PushBroadcast() {
     if (!title.trim() || !message.trim()) { setErr('Title and message are required'); return; }
     if (audienceType === 'event' && !eventSlug.trim()) { setErr('Event slug is required for this audience'); return; }
     if (audienceType === 'follow' && !followeeKey.trim()) { setErr('Followee key is required for this audience'); return; }
-    const count = audience ?? 0;
+    const count = audience?.count ?? 0;
     if (count === 0) { setErr('No guests match this audience — nothing to send'); return; }
     const confirmMsg = isFuture
       ? `Schedule this push for ${new Date(scheduledFor).toLocaleString()}, reaching ${count} guest${count === 1 ? '' : 's'}?`
@@ -176,8 +176,22 @@ export default function PushBroadcast() {
           <input className="input" type="datetime-local" value={scheduledFor} onChange={(e) => setScheduledFor(e.target.value)} />
         </div>
 
-        <div className="tiny muted">
-          {audienceLoading ? 'Checking audience…' : audience === null ? '—' : `Will reach ${audience} guest${audience === 1 ? '' : 's'}`}
+        <div className="tiny muted stack" style={{ gap: 3 }}>
+          {audienceLoading ? (
+            'Checking audience…'
+          ) : audience === null ? (
+            '—'
+          ) : (
+            <>
+              <div>Will reach <strong style={{ color: 'var(--fg)' }}>{audience.count}</strong> guest{audience.count === 1 ? '' : 's'}</div>
+              <div style={{ opacity: 0.75 }}>
+                {audience.installedTotal} guest{audience.installedTotal === 1 ? '' : 's'} have the app installed &amp; push-enabled, platform-wide
+                {audienceType === 'city' && audience.cityUserTotal != null && (
+                  <> · {audience.cityUserTotal} account{audience.cityUserTotal === 1 ? '' : 's'} list {city.trim() || 'this city'} as their city (installed or not)</>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         <button type="button" className="btn btn-pri" disabled={sending || !title.trim() || !message.trim()} onClick={send} style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6 }}>

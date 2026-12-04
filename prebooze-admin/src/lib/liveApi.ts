@@ -1541,6 +1541,11 @@ export interface LiveBroadcastLog {
   sentAt: string | null;
   createdAt: string;
 }
+export interface LiveBroadcastAudienceBreakdown {
+  count: number;
+  installedTotal: number;
+  cityUserTotal?: number;
+}
 export const liveBroadcast = {
   audience: (q: { audienceType?: LiveBroadcastAudienceType; city?: string; eventSlug?: string; followeeKey?: string }) => {
     const p = new URLSearchParams();
@@ -1549,7 +1554,7 @@ export const liveBroadcast = {
     if (q.eventSlug) p.set('eventSlug', q.eventSlug);
     if (q.followeeKey) p.set('followeeKey', q.followeeKey);
     const qs = p.toString();
-    return liveFetch<{ count: number }>(`/admin/broadcast/audience${qs ? `?${qs}` : ''}`);
+    return liveFetch<LiveBroadcastAudienceBreakdown>(`/admin/broadcast/audience${qs ? `?${qs}` : ''}`);
   },
   history: () => liveFetch<LiveBroadcastLog[]>('/admin/broadcast/history'),
   send: (body: { title: string; message: string; audienceType?: LiveBroadcastAudienceType; city?: string; eventSlug?: string; followeeKey?: string; scheduledFor?: string }) =>

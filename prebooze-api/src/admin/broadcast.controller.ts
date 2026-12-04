@@ -17,7 +17,7 @@ export class AdminBroadcastController {
   @RequirePermission(MODULE, 'view')
   audience(@Query('audienceType') audienceType?: string, @Query('city') city?: string, @Query('eventSlug') eventSlug?: string, @Query('followeeKey') followeeKey?: string) {
     const a = this.toAudience({ audienceType, city, eventSlug, followeeKey });
-    return this.broadcast.audienceCount(a).then((count) => ({ count }));
+    return this.broadcast.audienceBreakdown(a);
   }
 
   @Get('history')

@@ -4,6 +4,17 @@ import { GuestNotificationsService } from '../notifications/guest-notifications'
 
 export type BroadcastAudience = { audienceType: 'city' | 'event' | 'follow'; city?: string; eventSlug?: string; followeeKey?: string };
 
+export interface AudienceBreakdown {
+  count: number;
+  /** Total guest accounts with a registered app:'guest' push token, platform-wide — the ceiling
+   * nothing in this feature can ever exceed, regardless of audience filter. */
+  installedTotal: number;
+  /** Only set for the 'city' audience type: how many User rows have that city set at all
+   * (installed or not), so the gap between this and `count` is visible before sending — most of
+   * it is downloads that never logged in, or logins that never granted/registered push. */
+  cityUserTotal?: number;
+}
+
 @Injectable()
 export class BroadcastService {
   private readonly log = new Logger('Broadcast');
@@ -16,6 +27,20 @@ export class BroadcastService {
   async audienceCount(a: BroadcastAudience): Promise<number> {
     const ids = await this.targetUserIds(a);
     return ids.length;
+  }
+
+  async audienceBreakdown(a: BroadcastAudience): Promise<AudienceBreakdown> {
+    const [ids, installedTotal] = await Promise.all([this.targetUserIds(a), this.installedCount()]);
+    const breakdown: AudienceBreakdown = { count: ids.length, installedTotal };
+    if (a.audienceType === 'city' && a.city) {
+      breakdown.cityUserTotal = await this.prisma.user.count({ where: { city: a.city } });
+    }
+    return breakdown;
+  }
+
+  private async installedCount(): Promise<number> {
+    const tokens = await this.prisma.pushToken.findMany({ where: { app: 'guest' }, select: { userId: true }, distinct: ['userId'] });
+    return tokens.length;
   }
 
   /** Immediate or scheduled — a `scheduledFor` in the future just logs a
