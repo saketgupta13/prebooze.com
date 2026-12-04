@@ -208,7 +208,7 @@ export class AppDownloadsService {
   private async iosDownloads(appId: string): Promise<PlatformDownloads> {
     const reportId = await this.ensureIosReport(appId);
     const instancesRes = await this.appleFetch(
-      `https://api.appstoreconnect.apple.com/v1/analyticsReports/${reportId}/instances?filter[granularity]=DAILY&sort=-processingDate&limit=30`,
+      `https://api.appstoreconnect.apple.com/v1/analyticsReports/${reportId}/instances?filter[granularity]=DAILY&limit=30`,
     );
     const instances = (await instancesRes.json()) as { data: { id: string; attributes: { processingDate: string } }[] };
     if (!instances.data.length) {
