@@ -472,6 +472,17 @@ export function LiveLocationPicker({ value, onChange }: {
   const states = (country?.states ?? []).filter((s) => s.enabled);
   const state = states.find((s) => s.name === value.state);
   const cities = (state?.cities ?? []).filter((c) => c.enabled);
+  // A guest's existing city/state is very often free text typed at signup
+  // (see Customers.tsx's own list-view city editor, same reasoning) with no
+  // matching entry in this formal tree — especially when state/country were
+  // never filled in. Without this, the dropdown below has no option for
+  // that value, renders blank, and silently sends '' on Save even if the
+  // admin never touched the field (real bug, 2026-12-10: clobbered a city
+  // that had just been correctly set via the list's free-text editor).
+  // Surfacing it as an extra option keeps the existing value visible (and
+  // preserved on an untouched Save) instead of erasing it.
+  const stateOptions = value.state && !states.some((s) => s.name === value.state) ? [{ id: '_existing', name: value.state, enabled: true, cities: [] }, ...states] : states;
+  const cityOptions = value.city && !cities.some((c) => c.name === value.city) ? [{ name: value.city, icon: null, top: false, enabled: true }, ...cities] : cities;
 
   return (
     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -491,11 +502,11 @@ export function LiveLocationPicker({ value, onChange }: {
         <select
           className="input"
           value={value.state}
-          disabled={!value.country}
+          disabled={!value.country && !value.state}
           onChange={(e) => onChange({ ...value, state: e.target.value, city: '' })}
         >
           <option value="">{value.country ? 'Select state' : 'Pick a country first'}</option>
-          {states.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+          {stateOptions.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
         </select>
       </div>
       <div style={{ minWidth: 140, flex: 1 }}>
@@ -503,11 +514,11 @@ export function LiveLocationPicker({ value, onChange }: {
         <select
           className="input"
           value={value.city}
-          disabled={!value.state}
+          disabled={!value.state && !value.city}
           onChange={(e) => onChange({ ...value, city: e.target.value })}
         >
           <option value="">{value.state ? 'Select city' : 'Pick a state first'}</option>
-          {cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          {cityOptions.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
         </select>
       </div>
     </div>
