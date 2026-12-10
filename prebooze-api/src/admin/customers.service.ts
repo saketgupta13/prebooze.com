@@ -168,6 +168,14 @@ export class CustomersService {
   async update(id: string, patch: {
     name?: string; email?: string; city?: string; state?: string; country?: string; pincode?: string;
     dob?: string; gender?: string; profession?: string; languages?: string; bio?: string;
+    // Manual override for a guest staff has personally confirmed uses the
+    // app (phone-call outreach, say) but whose own lastLoginPlatform is
+    // stale — see auth.service.ts's own write site: it only updates on a
+    // fresh OTP verify, so a guest signed in from before X-Client-Platform
+    // existed (or who just hasn't re-verified since) stays stuck on
+    // whatever was last written. This is a real override, not a hint — the
+    // next real OTP verify from either surface still overwrites it.
+    lastLoginPlatform?: 'app' | 'web';
   }) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Customer not found');
@@ -185,6 +193,7 @@ export class CustomersService {
         profession: patch.profession?.trim(),
         languages: patch.languages?.trim(),
         bio: patch.bio?.trim(),
+        lastLoginPlatform: patch.lastLoginPlatform,
       },
     });
   }

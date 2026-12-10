@@ -247,7 +247,23 @@ export default function CustomerDetail() {
             <div>
               <span className="muted tiny">Last logged in via</span>
               <div>
-                {customer.lastLoginPlatform ? (customer.lastLoginPlatform === 'app' ? 'App' : 'Website') : '—'}
+                <select
+                  className="chip"
+                  style={{ appearance: 'none', cursor: 'pointer', fontSize: 12, padding: '2px 6px' }}
+                  value={customer.lastLoginPlatform || 'none'}
+                  onChange={(e) => {
+                    const lastLoginPlatform = e.target.value as 'app' | 'web';
+                    setCustomer({ ...customer, lastLoginPlatform });
+                    liveCustomers.update(customer.id, { lastLoginPlatform }).catch((err) => {
+                      setErr(err instanceof LiveApiError ? err.message : 'Failed to update platform');
+                      load();
+                    });
+                  }}
+                >
+                  <option value="none" disabled>—</option>
+                  <option value="app">App</option>
+                  <option value="web">Website</option>
+                </select>
                 {customer.lastLoginAt && <span className="muted tiny"> · {new Date(customer.lastLoginAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>}
               </div>
             </div>

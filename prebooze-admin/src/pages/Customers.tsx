@@ -4,6 +4,7 @@ import { CUSTOMER_STATUS, SearchBox, Tag } from '../components/ui';
 import { liveCustomers, LiveApiError, type LiveCustomer } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
+import { useAdmin } from '../store/AdminContext';
 import { CheckCircle2 } from 'lucide-react';
 
 const TITLE = 'Customers';
@@ -36,6 +37,15 @@ export default function Customers() {
   const session = useLiveSession();
   const { token } = session;
   const navigate = useNavigate();
+  const { toast } = useAdmin();
+
+  const setPlatform = (id: string, lastLoginPlatform: 'app' | 'web') => {
+    setCustomers((cs) => cs.map((c) => (c.id === id ? { ...c, lastLoginPlatform } : c)));
+    liveCustomers.update(id, { lastLoginPlatform }).catch((e) => {
+      toast(e instanceof LiveApiError ? e.message : 'Failed to update platform');
+      load();
+    });
+  };
 
   const [customers, setCustomers] = useState<LiveCustomer[]>([]);
   const [loading, setLoading] = useState(false);
@@ -148,7 +158,18 @@ export default function Customers() {
             <span style={{ flex: 1 }} className="muted">{c.city || '—'}</span>
             <span style={{ flex: 1 }}>{c.bookings}</span>
             <span style={{ flex: 1 }}>₹{fmt(c.spend)}</span>
-            <span style={{ flex: 1 }} className="muted">{c.lastLoginPlatform ? (c.lastLoginPlatform === 'app' ? 'App' : 'Website') : '—'}</span>
+            <span style={{ flex: 1 }} onClick={(e) => e.stopPropagation()}>
+              <select
+                className="chip"
+                style={{ appearance: 'none', cursor: 'pointer', fontSize: 12, padding: '2px 6px' }}
+                value={c.lastLoginPlatform || 'none'}
+                onChange={(e) => setPlatform(c.id, e.target.value as 'app' | 'web')}
+              >
+                <option value="none" disabled>—</option>
+                <option value="app">App</option>
+                <option value="web">Website</option>
+              </select>
+            </span>
             <span style={{ flex: 1 }}><Tag {...CUSTOMER_STATUS[c.status]} /></span>
           </div>
         ))}
