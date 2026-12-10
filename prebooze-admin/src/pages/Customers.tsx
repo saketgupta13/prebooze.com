@@ -138,8 +138,9 @@ export default function Customers() {
       </div>
 
       <div className="tblwrap">
-        <div className="thead" style={{ minWidth: 660 }}>
-          <span style={{ flex: 1.8 }}>Guest</span>
+        <div className="thead" style={{ minWidth: 780 }}>
+          <span style={{ flex: 1.6 }}>Guest</span>
+          <span style={{ flex: 1.1 }}>Phone</span>
           <span style={{ flex: 0.8 }}>Gender</span>
           <span style={{ flex: 1 }}>City</span>
           <span style={{ flex: 1 }}>Bookings</span>
@@ -148,12 +149,13 @@ export default function Customers() {
           <span style={{ flex: 1 }}>Status</span>
         </div>
         {list.map((c) => (
-          <div key={c.id} className="trow clickable" style={{ minWidth: 660 }} onClick={() => navigate(`/customers/${c.id}`)}>
-            <span style={{ flex: 1.8, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              {c.name ? c.name : <span className="muted" style={{ fontWeight: 400, fontStyle: 'italic' }}>{c.phone}</span>}{' '}
+          <div key={c.id} className="trow clickable" style={{ minWidth: 780 }} onClick={() => navigate(`/customers/${c.id}`)}>
+            <span style={{ flex: 1.6, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              {c.name ? c.name : <span className="muted" style={{ fontWeight: 400, fontStyle: 'italic' }}>No name</span>}{' '}
               {c.verified && <CheckCircle2 size={14} style={{ color: 'var(--green)' }} />}
               {!c.name && <span className="tag" style={{ marginLeft: 6, fontWeight: 400, fontStyle: 'normal' }}>No profile</span>}
             </span>
+            <span style={{ flex: 1.1 }} className="muted">{c.phone}</span>
             <span style={{ flex: 0.8 }} className="muted">{c.gender || '—'}</span>
             <span style={{ flex: 1 }} className="muted">{c.city || '—'}</span>
             <span style={{ flex: 1 }}>{c.bookings}</span>
