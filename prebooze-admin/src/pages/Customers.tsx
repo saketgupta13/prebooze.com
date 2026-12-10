@@ -16,15 +16,19 @@ const fmt = (n: number) => Math.round(n).toLocaleString('en-IN');
 // Session-scoped only: a fresh tab/login starts clean rather than carrying
 // over a filter from days ago.
 const FILTERS_KEY = 'prebooze-admin:customers-filters';
-function loadSavedFilters(): { query: string; cityF: string; platformF: string } {
+function loadSavedFilters(): { query: string; cityF: string; platformF: string; genderF: string } {
   try {
     const raw = sessionStorage.getItem(FILTERS_KEY);
-    if (raw) return { query: '', cityF: 'all', platformF: 'all', ...JSON.parse(raw) };
+    if (raw) return { query: '', cityF: 'all', platformF: 'all', genderF: 'all', ...JSON.parse(raw) };
   } catch {
     // sessionStorage unavailable (private window, etc.) — fall through to defaults
   }
-  return { query: '', cityF: 'all', platformF: 'all' };
+  return { query: '', cityF: 'all', platformF: 'all', genderF: 'all' };
 }
+
+// Same options CustomerDetail.tsx's own edit form offers — kept identical
+// so a value picked here is always one the detail page already understands.
+const GENDER_OPTIONS = ['Female', 'Male', 'Non-binary', 'Prefer not to say'];
 
 /** Real customer directory — guests only. Organizer/venue/lineup/promoter
  * accounts already have their own dedicated admin sections (Organizers,
@@ -47,6 +51,22 @@ export default function Customers() {
     });
   };
 
+  const setGender = (id: string, gender: string) => {
+    setCustomers((cs) => cs.map((c) => (c.id === id ? { ...c, gender } : c)));
+    liveCustomers.update(id, { gender }).catch((e) => {
+      toast(e instanceof LiveApiError ? e.message : 'Failed to update gender');
+      load();
+    });
+  };
+
+  const setCity = (id: string, city: string) => {
+    setCustomers((cs) => cs.map((c) => (c.id === id ? { ...c, city } : c)));
+    liveCustomers.update(id, { city }).catch((e) => {
+      toast(e instanceof LiveApiError ? e.message : 'Failed to update city');
+      load();
+    });
+  };
+
   const [customers, setCustomers] = useState<LiveCustomer[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
@@ -54,14 +74,15 @@ export default function Customers() {
   const [query, setQuery] = useState(saved.query);
   const [cityF, setCityF] = useState(saved.cityF);
   const [platformF, setPlatformF] = useState(saved.platformF);
+  const [genderF, setGenderF] = useState(saved.genderF);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(FILTERS_KEY, JSON.stringify({ query, cityF, platformF }));
+      sessionStorage.setItem(FILTERS_KEY, JSON.stringify({ query, cityF, platformF, genderF }));
     } catch {
       // sessionStorage unavailable — filters just won't survive this navigation, no crash
     }
-  }, [query, cityF, platformF]);
+  }, [query, cityF, platformF, genderF]);
 
   const load = () => {
     setLoading(true);
@@ -87,12 +108,13 @@ export default function Customers() {
     let l = customers;
     if (cityF !== 'all') l = l.filter((c) => c.city?.trim() === cityF);
     if (platformF !== 'all') l = l.filter((c) => (c.lastLoginPlatform || 'none') === platformF);
+    if (genderF !== 'all') l = l.filter((c) => (c.gender || 'none') === genderF);
     if (query.trim()) {
       const q = query.toLowerCase();
       l = l.filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q));
     }
     return l;
-  }, [customers, query, cityF, platformF]);
+  }, [customers, query, cityF, platformF, genderF]);
 
   const gate = useLiveGate(TITLE, session);
   if (gate) return gate;
@@ -132,6 +154,18 @@ export default function Customers() {
           <option value="web">Website</option>
           <option value="none">Never logged in</option>
         </select>
+        <select
+          className="chip"
+          style={{ appearance: 'none', cursor: 'pointer', background: genderF !== 'all' ? 'var(--green)' : 'var(--bg)', color: genderF !== 'all' ? 'var(--on-green)' : '#c7cbb9' }}
+          value={genderF}
+          onChange={(e) => setGenderF(e.target.value)}
+        >
+          <option value="all">All genders ▾</option>
+          {GENDER_OPTIONS.map((g) => (
+            <option key={g} value={g}>{g}</option>
+          ))}
+          <option value="none">Not set</option>
+        </select>
         <span className="tiny hint">
           {list.length === customers.length ? `${customers.length} customers` : `${list.length} of ${customers.length} customers`}
         </span>
@@ -156,8 +190,32 @@ export default function Customers() {
               {!c.name && <span className="tag" style={{ marginLeft: 6, fontWeight: 400, fontStyle: 'normal' }}>No profile</span>}
             </span>
             <span style={{ flex: 1.1 }} className="muted">{c.phone}</span>
-            <span style={{ flex: 0.8 }} className="muted">{c.gender || '—'}</span>
-            <span style={{ flex: 1 }} className="muted">{c.city || '—'}</span>
+            <span style={{ flex: 0.8 }} onClick={(e) => e.stopPropagation()}>
+              <select
+                className="chip"
+                style={{ appearance: 'none', cursor: 'pointer', fontSize: 12, padding: '2px 6px' }}
+                value={c.gender || 'none'}
+                onChange={(e) => setGender(c.id, e.target.value === 'none' ? '' : e.target.value)}
+              >
+                <option value="none">—</option>
+                {GENDER_OPTIONS.map((g) => (
+                  <option key={g} value={g}>{g}</option>
+                ))}
+              </select>
+            </span>
+            <span style={{ flex: 1 }} onClick={(e) => e.stopPropagation()}>
+              <input
+                className="input"
+                style={{ fontSize: 12, padding: '2px 6px', width: '100%' }}
+                defaultValue={c.city || ''}
+                placeholder="—"
+                onBlur={(e) => {
+                  const city = e.target.value.trim();
+                  if (city !== (c.city || '')) setCity(c.id, city);
+                }}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+              />
+            </span>
             <span style={{ flex: 1 }}>{c.bookings}</span>
             <span style={{ flex: 1 }}>₹{fmt(c.spend)}</span>
             <span style={{ flex: 1 }} onClick={(e) => e.stopPropagation()}>
