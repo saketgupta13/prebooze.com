@@ -101,7 +101,7 @@ export default function PromoEdit() {
       await livePromos.update(promo.code, {
         value: numValue,
         maxDiscount: type === 'percent' ? numCap : undefined,
-        eventScope: applies === 'first booking' ? 'all' : applies,
+        eventScope: applies === 'first booking' || applies === 'all events' ? 'all' : applies,
         firstTimeOnly: applies === 'first booking',
         gender,
         description: description.trim() || undefined,
