@@ -102,9 +102,16 @@ export default function Bookings() {
       if (b.status === 'confirmed' || b.status === 'refund_requested') cur.revenue += b.total;
       m.set(b.event.id, cur);
     });
-    const now = Date.now();
+    // An event stays "Live" through its own calendar day — only moves to
+    // "Past" starting the next day. A plain `date >= now` comparison was
+    // flipping same-day events to Past the moment their start time ticked
+    // by, hiding today's own bookings from the Live tab while the event
+    // (and its gate) was still happening.
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayStartMs = todayStart.getTime();
     return [...m.entries()]
-      .filter(([, v]) => (scope === 'live' ? new Date(v.date).getTime() >= now : new Date(v.date).getTime() < now))
+      .filter(([, v]) => (scope === 'live' ? new Date(v.date).getTime() >= todayStartMs : new Date(v.date).getTime() < todayStartMs))
       .sort((a, b) => (scope === 'live' ? a[1].date.localeCompare(b[1].date) : b[1].date.localeCompare(a[1].date)));
   }, [bookings, scope]);
 
