@@ -1,10 +1,10 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { Kpi, Tag, eventStatusTag } from '../components/ui';
-import { liveDashboard, liveEvents, LiveApiError, type LiveDashboard } from '../lib/liveApi';
+import { liveDashboard, liveEvents, liveAppDownloads, LiveApiError, type LiveDashboard, type LiveAppDownloads } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
-import { Hand, AlertTriangle, ArrowRight, Undo2, ShieldCheck, Trophy, Medal } from 'lucide-react';
+import { Hand, AlertTriangle, ArrowRight, Undo2, ShieldCheck, Trophy, Medal, Smartphone } from 'lucide-react';
 
 const TITLE = 'Dashboard';
 const RANGES: Record<string, number> = { 'Last 7 days': 7, 'Last 14 days': 14, 'Last 30 days': 30, 'Last 90 days': 90 };
@@ -26,6 +26,7 @@ export default function Dashboard() {
   const [topCity, setTopCity] = useState('All');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
+  const [downloads, setDownloads] = useState<LiveAppDownloads | null>(null);
 
   const days = RANGES[range];
 
@@ -41,6 +42,14 @@ export default function Dashboard() {
       .catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load'))
       .finally(() => setLoading(false));
   }, [token, days, topCity]);
+
+  // Separate fetch, same reasoning as Analytics.tsx's own AppDownloadsCard —
+  // a different data source (store console APIs) that shouldn't block or
+  // get tangled in the range/topCity-driven dashboard load above.
+  useEffect(() => {
+    if (!token) return;
+    liveAppDownloads.overview().then(setDownloads).catch(() => {});
+  }, [token]);
 
   const gate = useLiveGate(TITLE, session);
   if (gate) return gate;
@@ -82,6 +91,35 @@ export default function Dashboard() {
             <Kpi label="Total events" value={data.totalEvents} delta={`${data.liveNow} live now`} deltaColor="var(--muted)" />
             <Kpi label="Total bookings" value={fmt(data.totalBookings)} delta={`${data.pendingRefunds} refund requests`} deltaColor="var(--muted)" />
           </div>
+
+          {downloads && (
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <span className="display" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Smartphone size={16} /> App downloads</span>
+                <Link to="/analytics" className="small" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>Full breakdown <ArrowRight size={12} /></Link>
+              </div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                {([
+                  ['Android — Guest app', downloads.android.guest],
+                  ['iOS — Guest app', downloads.ios.guest],
+                  ['Android — Organizer app', downloads.android.partners],
+                  ['iOS — Organizer app', downloads.ios.partners],
+                ] as const).map(([label, d]) => (
+                  <div key={label} style={{ flex: 1, minWidth: 140 }}>
+                    <div className="tiny muted">{label}</div>
+                    {d.status === 'pending' ? (
+                      <div className="tiny hint" style={{ marginTop: 4 }}>Generating…</div>
+                    ) : (
+                      <>
+                        <div className="display" style={{ fontWeight: 800, fontSize: 22 }}>{d.total.toLocaleString('en-IN')}</div>
+                        <div className="tiny hint">lifetime{d.activeInstalls != null ? ` · ${d.activeInstalls.toLocaleString('en-IN')} active` : ''}</div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="two-col">
             <div className="card">
