@@ -226,7 +226,7 @@ export function buildJobSchema(job: any) {
     '@context': 'https://schema.org',
     '@type': 'JobPosting',
     title: job.title,
-    description: stripHtml(job.description),
+    description: stripHtml(job.about || ''),
     datePosted: job.createdAt,
     validThrough: job.expiryDate || undefined,
     employmentType: ['FULL_TIME', 'PART_TIME', 'CONTRACT'].includes(job.type) ? job.type : undefined,
