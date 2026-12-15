@@ -130,12 +130,16 @@ export class CarouselRefreshService {
     }
     const adSetId = adSets[0].id;
 
-    // Build carousel spec with image URLs
-    const carousel = cards.map((card) => ({
-      image_url: card.image,
-      title: card.title,
-      description: card.description,
+    // Meta's real carousel-ad schema puts each card under link_data's
+    // child_attachments — there is no "carousel" field on object_story_spec
+    // (confirmed via the live 400: "The field carousel is not supported in
+    // the field link_data of object_story_spec"). Each child_attachment is
+    // its own link/image/name/description, same shape as a single link ad.
+    const childAttachments = cards.map((card) => ({
       link: card.link,
+      picture: card.image,
+      name: card.title,
+      description: card.description,
     }));
 
     // Create creative with carousel
@@ -147,7 +151,8 @@ export class CarouselRefreshService {
           message: 'Discover amazing events on Prebooze',
           link: this.APP_LINK,
           caption: 'Book now',
-          carousel: carousel,
+          child_attachments: childAttachments,
+          multi_share_end_card: false,
           call_to_action: {
             type: 'LEARN_MORE',
             value: { link: this.APP_LINK },
