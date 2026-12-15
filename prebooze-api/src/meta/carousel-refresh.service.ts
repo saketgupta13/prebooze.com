@@ -52,10 +52,17 @@ export class CarouselRefreshService {
     try {
       this.log.log('Starting carousel refresh...');
 
-      // 1. Fetch upcoming events for Nagpur
+      // 1. Fetch upcoming events for Nagpur — most real events are tied to
+      // a registered venue and get their city from venue.city, not
+      // privateCity (that field is only set for unlisted/TBA-venue events).
+      // Matching on privateCity alone silently found 0 events despite
+      // Nagpur having live, bookable events every week.
       const upcomingEvents = await this.prisma.event.findMany({
         where: {
-          privateCity: this.CITY,
+          OR: [
+            { privateCity: { equals: this.CITY, mode: 'insensitive' } },
+            { venue: { city: { equals: this.CITY, mode: 'insensitive' } } },
+          ],
           status: 'approved',
           date: {
             gte: new Date(),
