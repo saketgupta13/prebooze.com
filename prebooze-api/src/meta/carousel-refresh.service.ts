@@ -150,7 +150,10 @@ export class CarouselRefreshService {
         link_data: {
           message: 'Discover amazing events on Prebooze',
           link: this.APP_LINK,
-          caption: 'Book now',
+          // caption must be a URL per Meta's Ads API (confirmed via a live
+          // 400: "The link data caption field must be an URL") — it's the
+          // displayed link, auto-derived from `link`'s domain, not free text.
+          caption: this.APP_LINK,
           child_attachments: childAttachments,
           multi_share_end_card: false,
           call_to_action: {
