@@ -24,6 +24,7 @@ import { ContentModule } from './content/content.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { SitemapModule } from './sitemap/sitemap.module';
+import { MetaModule } from './meta/meta.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { SitemapModule } from './sitemap/sitemap.module';
     SubscriptionsModule,
     AnalyticsModule,
     SitemapModule,
+    MetaModule,
   ],
   controllers: [AppController],
 })
