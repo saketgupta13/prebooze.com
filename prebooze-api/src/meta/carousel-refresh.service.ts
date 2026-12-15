@@ -15,7 +15,7 @@ interface CarouselCard {
 export class CarouselRefreshService {
   private readonly log = new Logger('CarouselRefresh');
   private readonly CAMPAIGN_ID = '52765871408290'; // Nagpur | Ticket Sales | CBO | 251026
-  private readonly PAGE_ID = '61575158155288'; // Prebooze Facebook page
+  private readonly PAGE_ID = '547246195148944'; // Prebooze Facebook page
   private readonly CITY = 'nagpur';
   private readonly APP_LINK = 'https://prebooze.com/app';
 
