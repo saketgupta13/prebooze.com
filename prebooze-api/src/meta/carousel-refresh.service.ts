@@ -47,7 +47,7 @@ export class CarouselRefreshService {
     });
   }
 
-  @Cron('30 3 * * 1') // Monday 3:30 AM UTC = Monday 9 AM IST
+  @Cron('30 3 * * *') // Every day 3:30 AM UTC = 9 AM IST
   async refreshCarouselAds(): Promise<void> {
     try {
       this.log.log('Starting carousel refresh...');
