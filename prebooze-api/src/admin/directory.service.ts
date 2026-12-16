@@ -156,7 +156,15 @@ export class DirectoryService {
    * PromoterGuest here too, same "decided" definition, instead of trusting
    * a column that's permanently 0. */
   async listPromoters() {
-    const rows = await this.prisma.promoter.findMany({ orderBy: { createdAt: 'desc' } });
+    // Promoter.contact is a freestanding, manually-typed field — it only
+    // ever has something in it for promoters an admin created by hand. A
+    // promoter who signed up normally (real phone+OTP, same as every other
+    // role) has their actual number on the linked User, never on this
+    // field — so this list silently showed "—" for every real promoter.
+    const rows = await this.prisma.promoter.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: { user: { select: { phone: true } } },
+    });
     if (!rows.length) return rows;
     const guests = await this.prisma.promoterGuest.findMany({ where: { promoterSlug: { in: rows.map((p) => p.slug) } }, include: { event: true } });
     const now = Date.now();
@@ -177,7 +185,8 @@ export class DirectoryService {
         return c ? now >= c.getTime() : false;
       });
       const showRate = decided.length ? Math.round((decided.filter((g) => g.arrived).length / decided.length) * 100) : 0;
-      return { ...p, showRate };
+      const { user, ...rest } = p;
+      return { ...rest, showRate, contact: rest.contact || user?.phone || null };
     });
   }
 
