@@ -85,8 +85,10 @@ export class CarouselRefreshService {
 
       this.log.log(`Found ${upcomingEvents.length} upcoming events`);
 
-      // 2. Build carousel cards
-      const shuffled = this.shuffle(upcomingEvents);
+      // 2. Build carousel cards — Meta's child_attachments field caps out
+      // at 10 cards (real 400 hit here once Nagpur had 14 upcoming events),
+      // so shuffle first and take the max instead of silently failing.
+      const shuffled = this.shuffle(upcomingEvents).slice(0, 10);
       const carouselCards = shuffled.map((event) => {
         // Ensure image URL is accessible
         const imageUrl = event.posterUrl?.startsWith('http')
