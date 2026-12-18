@@ -112,7 +112,7 @@ export default function HypePage() {
             <div className="hype-lineup-grid hype-lineup-grid-wide">
               {event.lineup.map((l, i) => (
                 <div key={i} className="hype-lineup-card hype-lineup-card-plain">
-                  <div className="hype-lineup-avatar hype-lineup-avatar-big hype-lineup-avatar-plain">
+                  <div className="hype-lineup-avatar hype-lineup-avatar-full">
                     {l.photoUrl ? <img src={l.photoUrl} alt={l.name} loading="lazy" /> : l.name.charAt(0)}
                   </div>
                   <div className="name">{l.name}</div>

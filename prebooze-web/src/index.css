@@ -1870,6 +1870,14 @@ video.poster { width: 100%; height: 100%; object-fit: cover; display: block; bac
 .hype-lineup-avatar-big { width: 180px; height: 180px; font-size: 56px; }
 .hype-lineup-avatar-plain { background: none; border: none; }
 .hype-lineup-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+/* Full, uncropped portrait photo — no circle mask, no background box, just
+   the image itself sitting directly on the page. */
+.hype-lineup-avatar-full {
+  width: 100%; max-width: 280px; height: auto; aspect-ratio: 3 / 4;
+  border-radius: var(--radius-l);
+  background: none; border: none;
+}
+.hype-lineup-avatar-full img { border-radius: var(--radius-l); }
 .hype-lineup-card .name { font-weight: 800; font-size: 15px; margin-top: 14px; }
 .hype-lineup-card .role { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.35; }
 
