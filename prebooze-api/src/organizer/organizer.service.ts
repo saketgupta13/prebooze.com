@@ -96,6 +96,7 @@ export interface EventInput {
   heroVideoUrl?: string | null;
   heroImageUrl?: string | null;
   layoutImageUrl?: string | null;
+  faqs?: { q: string; a: string }[];
   featureBullets?: string[];
   // Deliberate per-event exception to the platform-wide refund policy — see
   // Event.nonRefundable's own schema comment. Omitting on an edit leaves
@@ -586,6 +587,7 @@ export class OrganizerService {
       heroVideoUrl: input.heroVideoUrl !== undefined ? input.heroVideoUrl : (existing?.heroVideoUrl ?? null),
       heroImageUrl: input.heroImageUrl !== undefined ? input.heroImageUrl : (existing?.heroImageUrl ?? null),
       layoutImageUrl: input.layoutImageUrl !== undefined ? input.layoutImageUrl : (existing?.layoutImageUrl ?? null),
+      faqs: (input.faqs ?? existing?.faqs) as Prisma.InputJsonValue,
       featureBullets: input.featureBullets ?? existing?.featureBullets ?? [],
     };
 

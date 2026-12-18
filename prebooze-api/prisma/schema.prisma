@@ -1075,6 +1075,9 @@ model Event {
   // section on the hype page (e.g. a table/zone map poster) — distinct from
   // both posterUrl and heroImageUrl, optional.
   layoutImageUrl      String?
+  // FAQ accordion on the hype page — {q, a}[], distinct from conditions
+  // (KBYG one-liners) since FAQs are real question/answer pairs.
+  faqs                Json?
   featureBullets      String[]                  @default([])
   socialBanners       Json? // {postUrl?, storyUrl?} — real uploaded image URLs
   tiers               TicketTier[]
