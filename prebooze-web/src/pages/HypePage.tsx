@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { catalog } from '../api';
 import type { Event } from '../types';
@@ -9,8 +9,9 @@ import { formatFromPrice } from '../lib/formatPrice';
 import { useSeo } from '../lib/useSeo';
 import { useTicker } from '../lib/useTicker';
 import { PageLoader } from '../components/Loader';
-import Poster from '../components/Poster';
-import { Calendar, MapPin } from 'lucide-react';
+import {
+  Calendar, MapPin, Sparkles, Flame, Music, Camera, PartyPopper, Palmtree, Ticket,
+} from 'lucide-react';
 
 /** Reusable marketing landing page for a big event, separate from the real
  * /events/:slug page — meant for ad/social traffic. Admin flips
@@ -18,7 +19,11 @@ import { Calendar, MapPin } from 'lucide-react';
  * date) reads off the same Event/Venue record EventDetail.tsx uses, so
  * there's no content to duplicate or keep in sync. The page's only job is
  * to funnel clicks into the real checkout at eventPath(...) — it
- * deliberately never renders the full tier picker itself. */
+ * deliberately never renders the full tier picker itself. heroImageUrl is a
+ * separate, text-free background (e.g. a cropped/cleaned poster) so the
+ * hero isn't cluttered with the real poster's own marketing text/sponsor
+ * logos; posterUrl (full branded design) stays untouched for the real
+ * event page and share cards. */
 export default function HypePage() {
   const { slug } = useParams();
   const [event, setEvent] = useState<Event | null | undefined>(undefined);
@@ -35,8 +40,8 @@ export default function HypePage() {
     return () => { cancelled = true; };
   }, [slug]);
 
-  const seoImage = event?.heroVideoUrl ? undefined : (event?.posterUrl ?? undefined);
-  useSeo(event?.seo, event?.title, seoImage);
+  const heroImage = event?.heroVideoUrl ?? event?.heroImageUrl ?? event?.posterUrl ?? undefined;
+  useSeo(event?.seo, event?.title, heroImage);
 
   if (event === undefined) return <PageLoader />;
   if (event === null || !event.isHypePage) return <Navigate to={slug ? `/events/${slug}` : '/'} replace />;
@@ -45,24 +50,24 @@ export default function HypePage() {
   const realEventUrl = city ? eventPath(city, event.slug) : `/events/${event.slug}`;
   const minPrice = event.tiers?.length ? displayMinPrice(event.tiers, event.date) : 0;
   const priceLabel = event.tiers?.length ? formatFromPrice(minPrice, hasCurrentlyPaidTier(event.tiers, event.date)) : '';
-  const eventDate = new Date(event.date);
-  const msLeft = eventDate.getTime() - Date.now();
+  const msLeft = new Date(event.date).getTime() - Date.now();
   const countdown = msLeft > 0 ? breakdownMs(msLeft) : null;
-  const heroImage = event.heroVideoUrl ?? event.posterUrl ?? undefined;
 
   return (
-    <div style={{ background: '#0a0a0a', color: '#fff', minHeight: '100vh' }}>
+    <div className="hype-page">
       {/* 1. Hero */}
-      <div style={{ position: 'relative', aspectRatio: '4/5', maxHeight: '90vh', overflow: 'hidden' }}>
-        <Poster hue={event.posterHue} imageUrl={heroImage} alt={event.title} eager variant="portrait" className="hype-hero-poster" />
-        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, #0a0a0a 5%, transparent 55%)' }} />
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '24px 20px' }}>
-          <h1 style={{ fontSize: 32, fontWeight: 800, margin: '0 0 8px' }}>{event.title}</h1>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 14, opacity: 0.85, marginBottom: 16, flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Calendar size={14} /> {fmtDate(event.date)}, {fmtTime(event.date)}</span>
-            {event.venue?.name && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><MapPin size={14} /> {event.venue.name}</span>}
+      <div className="hype-hero">
+        {heroImage && <img src={heroImage} alt={event.title} loading="eager" fetchPriority="high" />}
+        <div className="hype-hero-gradient" />
+        <div className="hype-hero-content">
+          <h1>{event.title}</h1>
+          <div className="hype-meta-row">
+            <span><Calendar size={15} /> {fmtDate(event.date)}, {fmtTime(event.date)}</span>
+            {event.venue?.name && <span><MapPin size={15} /> {event.venue.name}</span>}
           </div>
-          <Link to={realEventUrl} style={ctaStyle}>Book Now{priceLabel ? ` — ${priceLabel}` : ''}</Link>
+          <Link to={realEventUrl} className="hype-cta">
+            <Ticket size={17} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
+          </Link>
         </div>
       </div>
 
@@ -70,13 +75,13 @@ export default function HypePage() {
 
       {/* 3. Countdown */}
       {countdown && (
-        <section style={sectionStyle}>
-          <h2 style={headingStyle}>Countdown to the night</h2>
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+        <section className="hype-section">
+          <h2 className="hype-heading">Countdown to the night</h2>
+          <div className="hype-countdown-row">
             {(['days', 'hours', 'minutes', 'seconds'] as const).map((unit) => (
-              <div key={unit} style={{ textAlign: 'center', background: '#161616', borderRadius: 12, padding: '14px 16px', minWidth: 64 }}>
-                <div style={{ fontSize: 26, fontWeight: 800 }}>{countdown[unit]}</div>
-                <div style={{ fontSize: 11, opacity: 0.6, textTransform: 'uppercase' }}>{unit}</div>
+              <div key={unit} className="hype-countdown-cell">
+                <div className="num">{countdown[unit]}</div>
+                <div className="unit">{unit}</div>
               </div>
             ))}
           </div>
@@ -85,16 +90,14 @@ export default function HypePage() {
 
       {/* 4. Lineup */}
       {event.lineup?.length > 0 && (
-        <section style={sectionStyle}>
-          <h2 style={headingStyle}>Lineup</h2>
-          <div style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 8 }}>
+        <section className="hype-section">
+          <h2 className="hype-heading">Lineup</h2>
+          <div className="hype-lineup-row">
             {event.lineup.map((l, i) => (
-              <div key={i} style={{ minWidth: 140, textAlign: 'center' }}>
-                <div style={{ width: 100, height: 100, borderRadius: '50%', background: '#1f1f1f', margin: '0 auto 10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, fontWeight: 800 }}>
-                  {l.name.charAt(0)}
-                </div>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>{l.name}</div>
-                {l.role && <div style={{ fontSize: 12, opacity: 0.6 }}>{l.role}</div>}
+              <div key={i} className="hype-lineup-card">
+                <div className="hype-lineup-avatar">{l.name.charAt(0)}</div>
+                <div className="name">{l.name}</div>
+                {l.role && <div className="role">{l.role}</div>}
               </div>
             ))}
           </div>
@@ -103,11 +106,14 @@ export default function HypePage() {
 
       {/* 5. Feature bullets */}
       {event.featureBullets && event.featureBullets.length > 0 && (
-        <section style={sectionStyle}>
-          <h2 style={headingStyle}>Experience the Madness</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+        <section className="hype-section">
+          <h2 className="hype-heading">Experience the Madness</h2>
+          <div className="hype-feature-grid">
             {event.featureBullets.map((b, i) => (
-              <div key={i} style={{ background: '#161616', borderRadius: 12, padding: '16px 14px', fontSize: 14, fontWeight: 600 }}>{b}</div>
+              <div key={i} className="hype-feature-card">
+                {bulletIcon(b)}
+                <span>{b}</span>
+              </div>
             ))}
           </div>
         </section>
@@ -115,11 +121,11 @@ export default function HypePage() {
 
       {/* 6. Venue showcase */}
       {event.venue?.galleryUrls && event.venue.galleryUrls.length > 0 && (
-        <section style={sectionStyle}>
-          <h2 style={headingStyle}>{event.venue.name}</h2>
-          <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 8 }}>
+        <section className="hype-section">
+          <h2 className="hype-heading">{event.venue.name}</h2>
+          <div className="hype-venue-row">
             {event.venue.galleryUrls.map((url, i) => (
-              <img key={i} src={url} alt={`${event.venue?.name} photo ${i + 1}`} loading="lazy" style={{ width: 220, height: 160, objectFit: 'cover', borderRadius: 12, flexShrink: 0 }} />
+              <img key={i} src={url} alt={`${event.venue?.name} photo ${i + 1}`} loading="lazy" />
             ))}
           </div>
         </section>
@@ -127,18 +133,25 @@ export default function HypePage() {
 
       {/* 7. Tiers teaser */}
       {event.tiers?.length > 0 && (
-        <section style={sectionStyle}>
-          <h2 style={headingStyle}>Tickets {priceLabel}</h2>
-          <p style={{ opacity: 0.7, fontSize: 14, marginBottom: 16 }}>{event.tiers.length} ticket types available — pick yours on the booking page.</p>
-          <Link to={realEventUrl} style={ctaStyle}>See Tickets & Book</Link>
+        <section className="hype-section">
+          <div className="hype-tiers-card">
+            <h2 className="hype-heading" style={{ marginBottom: 0 }}>Tickets</h2>
+            <div className="price">{priceLabel}</div>
+            <div className="sub">{event.tiers.length} ticket types available — pick yours on the booking page.</div>
+            <Link to={realEventUrl} className="hype-cta">
+              <Ticket size={17} /> See Tickets & Book
+            </Link>
+          </div>
         </section>
       )}
 
       <AppPromoStrip />
 
       {/* Sticky mobile CTA */}
-      <div style={{ position: 'sticky', bottom: 0, padding: 14, background: '#0a0a0a', borderTop: '1px solid #222', display: 'flex', justifyContent: 'center', zIndex: 20 }}>
-        <Link to={realEventUrl} style={{ ...ctaStyle, display: 'block', textAlign: 'center', width: '100%', maxWidth: 420 }}>Book Now{priceLabel ? ` — ${priceLabel}` : ''}</Link>
+      <div className="hype-sticky-bar">
+        <Link to={realEventUrl} className="hype-cta hype-cta-block">
+          <Ticket size={17} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
+        </Link>
       </div>
     </div>
   );
@@ -146,18 +159,33 @@ export default function HypePage() {
 
 function AppPromoStrip() {
   return (
-    <div style={{ background: 'linear-gradient(90deg, #1a3d2e, #0a0a0a)', padding: '14px 20px', textAlign: 'center' }}>
-      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>Get 15% OFF on the Prebooze App — use code <span style={{ color: '#4ade80' }}>PBAPP15</span></div>
-      <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-        <a href="https://apps.apple.com/in/app/prebooze/id6830486402" style={{ display: 'inline-block' }}>
+    <div className="hype-promo-strip">
+      <div className="hype-promo-text">
+        Get 15% OFF on the Prebooze App — use code <span className="hype-promo-code">PBAPP15</span>
+      </div>
+      <div className="hype-promo-badges">
+        <a href="https://apps.apple.com/in/app/prebooze/id6830486402">
           <img src="/badges/app-store.svg" alt="Download the Prebooze app on the App Store" height={34} />
         </a>
-        <a href="https://play.google.com/store/apps/details?id=com.prebooze.guest" style={{ display: 'inline-block' }}>
+        <a href="https://play.google.com/store/apps/details?id=com.prebooze.guest">
           <img src="/badges/google-play.svg" alt="Get the Prebooze app on Google Play" height={34} />
         </a>
       </div>
     </div>
   );
+}
+
+/** Keyword-matched icon for a feature bullet — purely decorative/visual
+ * variety, falls back to Sparkles for anything unmatched. */
+function bulletIcon(bullet: string): ReactNode {
+  const b = bullet.toLowerCase();
+  const size = 26;
+  if (b.includes('firework') || b.includes('flame') || b.includes('fire')) return <Flame size={size} />;
+  if (b.includes('photo') || b.includes('zone') || b.includes('instagram')) return <Camera size={size} />;
+  if (b.includes('music') || b.includes('edm') || b.includes('bollywood') || b.includes('dj')) return <Music size={size} />;
+  if (b.includes('jungle') || b.includes('decor') || b.includes('décor') || b.includes('tribal') || b.includes('warrior')) return <Palmtree size={size} />;
+  if (b.includes('party') || b.includes('surprise') || b.includes('production')) return <PartyPopper size={size} />;
+  return <Sparkles size={size} />;
 }
 
 function breakdownMs(ms: number) {
@@ -169,16 +197,3 @@ function breakdownMs(ms: number) {
     seconds: totalSeconds % 60,
   };
 }
-
-const sectionStyle: React.CSSProperties = { padding: '28px 20px', maxWidth: 720, margin: '0 auto' };
-const headingStyle: React.CSSProperties = { fontSize: 20, fontWeight: 800, marginBottom: 16, textAlign: 'center' };
-const ctaStyle: React.CSSProperties = {
-  display: 'inline-block',
-  background: '#4ade80',
-  color: '#0a0a0a',
-  fontWeight: 800,
-  padding: '14px 28px',
-  borderRadius: 12,
-  textDecoration: 'none',
-  fontSize: 15,
-};
