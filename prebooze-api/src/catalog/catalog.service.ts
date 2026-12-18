@@ -62,6 +62,7 @@ const PUBLIC_EVENT_SELECT = {
   unlistedVenueName: true, unlistedVenueCity: true, unlistedVenueAddress: true, unlistedVenueInstagramUrl: true,
   conditions: true, rules: true, lineup: true, posterHue: true, seo: true, promoterConfig: true,
   socialBanners: true, salesPaused: true, posterUrl: true, galleryUrls: true, teaserVideoUrl: true,
+  isHypePage: true, heroVideoUrl: true, featureBullets: true,
   createdAt: true, updatedAt: true,
   tiers: true, venue: true, organizer: { select: PUBLIC_ORGANIZER_SELECT },
   // Raw ids only here — resolved into real, linkable organizer objects by
