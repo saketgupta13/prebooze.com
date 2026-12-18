@@ -1065,6 +1065,12 @@ model Event {
   // feature-grid section.
   isHypePage          Boolean                   @default(false)
   heroVideoUrl        String?
+  // A separate, text-free hero background (e.g. a poster cropped/cleaned of
+  // its own marketing text/sponsor logos) for the hype page specifically —
+  // the real posterUrl keeps its full branded design for the normal event
+  // page and share cards. Fallback order: heroVideoUrl > heroImageUrl >
+  // posterUrl.
+  heroImageUrl        String?
   featureBullets      String[]                  @default([])
   socialBanners       Json? // {postUrl?, storyUrl?} — real uploaded image URLs
   tiers               TicketTier[]
