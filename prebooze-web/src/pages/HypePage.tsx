@@ -124,6 +124,8 @@ export default function HypePage() {
         </Reveal>
       )}
 
+      {event.galleryUrls?.[0] && <BreakImage src={event.galleryUrls[0]} alt={`${event.title} crowd`} />}
+
       {/* Feature bullets — its own section below lineup */}
       {event.featureBullets && event.featureBullets.length > 0 && (
         <Reveal>
@@ -170,6 +172,8 @@ export default function HypePage() {
         </Reveal>
       )}
 
+      {event.galleryUrls?.[1] && <BreakImage src={event.galleryUrls[1]} alt={`${event.title} atmosphere`} />}
+
       {/* Event layout — image left, description right */}
       {event.layoutImageUrl && (
         <Reveal>
@@ -214,6 +218,8 @@ export default function HypePage() {
         </Reveal>
       )}
 
+      {event.galleryUrls?.[2] && <BreakImage src={event.galleryUrls[2]} alt={`${event.title} stage`} />}
+
       {/* Tiers teaser */}
       {event.tiers?.length > 0 && (
         <Reveal>
@@ -253,6 +259,18 @@ function AccordionItem({ index, text }: { index: number; text: string }) {
         <ChevronDown size={18} className={`hype-accordion-chevron${open ? ' open' : ''}`} />
       </button>
     </div>
+  );
+}
+
+/** Full-bleed atmosphere photo used as a visual break between sections —
+ * reads off Event.galleryUrls (up to 3), no separate field needed. */
+function BreakImage({ src, alt }: { src: string; alt: string }) {
+  return (
+    <Reveal>
+      <div className="hype-break-image">
+        <img src={src} alt={alt} loading="lazy" />
+      </div>
+    </Reveal>
   );
 }
 
