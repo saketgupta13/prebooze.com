@@ -1056,6 +1056,16 @@ model Event {
   // Real, persisted file URLs (admin/media/upload), same as posterUrl.
   galleryUrls         String[]                  @default([])
   teaserVideoUrl      String?
+  // Reusable marketing landing page for a big event, served at /hype/<slug>
+  // alongside the normal /e/<slug> page (same Event record, no duplication) —
+  // ad/social traffic lands here first, then the page's CTA deep-links into
+  // the real /e/<slug> checkout. isHypePage is the admin on/off toggle (first
+  // real use: Sunburn NYE Reload 2026); heroVideoUrl falls back to posterUrl
+  // when unset; featureBullets is a flat highlights list for the page's
+  // feature-grid section.
+  isHypePage          Boolean                   @default(false)
+  heroVideoUrl        String?
+  featureBullets      String[]                  @default([])
   socialBanners       Json? // {postUrl?, storyUrl?} — real uploaded image URLs
   tiers               TicketTier[]
   bookings            Booking[]

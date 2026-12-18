@@ -92,6 +92,9 @@ export interface EventInput {
   teaserVideoUrl?: string | null;
   socialBanners?: unknown;
   posterUrl?: string | null;
+  isHypePage?: boolean;
+  heroVideoUrl?: string | null;
+  featureBullets?: string[];
   // Deliberate per-event exception to the platform-wide refund policy — see
   // Event.nonRefundable's own schema comment. Omitting on an edit leaves
   // the event's existing value untouched, same convention as the rest of
@@ -577,6 +580,9 @@ export class OrganizerService {
       socialBanners: (input.socialBanners ?? existing?.socialBanners) as Prisma.InputJsonValue,
       posterUrl: input.posterUrl !== undefined ? input.posterUrl : (existing?.posterUrl ?? null),
       nonRefundable: input.nonRefundable ?? existing?.nonRefundable ?? false,
+      isHypePage: input.isHypePage ?? existing?.isHypePage ?? false,
+      heroVideoUrl: input.heroVideoUrl !== undefined ? input.heroVideoUrl : (existing?.heroVideoUrl ?? null),
+      featureBullets: input.featureBullets ?? existing?.featureBullets ?? [],
     };
 
     await this.prisma.event.upsert({
