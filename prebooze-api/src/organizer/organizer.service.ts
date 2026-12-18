@@ -95,6 +95,7 @@ export interface EventInput {
   isHypePage?: boolean;
   heroVideoUrl?: string | null;
   heroImageUrl?: string | null;
+  layoutImageUrl?: string | null;
   featureBullets?: string[];
   // Deliberate per-event exception to the platform-wide refund policy — see
   // Event.nonRefundable's own schema comment. Omitting on an edit leaves
@@ -584,6 +585,7 @@ export class OrganizerService {
       isHypePage: input.isHypePage ?? existing?.isHypePage ?? false,
       heroVideoUrl: input.heroVideoUrl !== undefined ? input.heroVideoUrl : (existing?.heroVideoUrl ?? null),
       heroImageUrl: input.heroImageUrl !== undefined ? input.heroImageUrl : (existing?.heroImageUrl ?? null),
+      layoutImageUrl: input.layoutImageUrl !== undefined ? input.layoutImageUrl : (existing?.layoutImageUrl ?? null),
       featureBullets: input.featureBullets ?? existing?.featureBullets ?? [],
     };
 

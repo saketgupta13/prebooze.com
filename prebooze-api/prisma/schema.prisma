@@ -1071,6 +1071,10 @@ model Event {
   // page and share cards. Fallback order: heroVideoUrl > heroImageUrl >
   // posterUrl.
   heroImageUrl        String?
+  // Venue/seating layout map shown in its own "image left, text right"
+  // section on the hype page (e.g. a table/zone map poster) — distinct from
+  // both posterUrl and heroImageUrl, optional.
+  layoutImageUrl      String?
   featureBullets      String[]                  @default([])
   socialBanners       Json? // {postUrl?, storyUrl?} — real uploaded image URLs
   tiers               TicketTier[]
