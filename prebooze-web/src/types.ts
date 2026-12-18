@@ -110,6 +110,11 @@ export interface Event {
   posterUrl?: string | null; // real poster image, shown on guest cards & the event page
   galleryUrls?: string[]; // real gallery photos, up to 6
   teaserVideoUrl?: string | null; // real short vertical teaser reel
+  // Hype page (admin toggle) — see HypePage.tsx and the Event.isHypePage
+  // schema comment on the backend. heroVideoUrl falls back to posterUrl.
+  isHypePage?: boolean;
+  heroVideoUrl?: string | null;
+  featureBullets?: string[];
   // The real catalog API (GET /events, GET /events/:slug) embeds the full
   // venue/organizer objects directly on the event — only present when the
   // event came from a real fetch, not the local mock store.

@@ -30,6 +30,7 @@ import Home from './pages/Home';
 const Browse = lazy(() => import('./pages/Browse'));
 const Categories = lazy(() => import('./pages/Categories'));
 const EventDetail = lazy(() => import('./pages/EventDetail'));
+const HypePage = lazy(() => import('./pages/HypePage'));
 const Checkout = lazy(() => import('./pages/Checkout'));
 const Confirmation = lazy(() => import('./pages/Confirmation'));
 const PayComplete = lazy(() => import('./pages/PayComplete'));
@@ -320,6 +321,7 @@ export default function App() {
         )}
 
         <Route path="/u/:username" element={<PersonProfile />} />
+        <Route path="/hype/:slug" element={<HypePage />} />
         <Route path="/testimonials" element={<Testimonials />} />
         <Route path="/r/:code" element={<ReferralLanding />} />
         <Route path="/help" element={<HelpCenter />} />
