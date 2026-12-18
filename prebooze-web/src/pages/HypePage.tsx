@@ -199,6 +199,21 @@ export default function HypePage() {
         </Reveal>
       )}
 
+      {/* FAQs — accordion */}
+      {event.faqs && event.faqs.length > 0 && (
+        <Reveal>
+          <section className="hype-section hype-section-tight">
+            <span className="hype-kicker">Questions</span>
+            <h2 className="hype-heading" style={{ marginBottom: 20 }}>FAQs</h2>
+            <div className="hype-accordion">
+              {event.faqs.map((f, i) => (
+                <FaqAccordionItem key={i} q={f.q} a={f.a} />
+              ))}
+            </div>
+          </section>
+        </Reveal>
+      )}
+
       {/* Tiers teaser */}
       {event.tiers?.length > 0 && (
         <Reveal>
@@ -237,6 +252,19 @@ function AccordionItem({ index, text }: { index: number; text: string }) {
         <span>{String(index + 1).padStart(2, '0')}. {text.length > 60 && !open ? `${text.slice(0, 60)}…` : text}</span>
         <ChevronDown size={18} className={`hype-accordion-chevron${open ? ' open' : ''}`} />
       </button>
+    </div>
+  );
+}
+
+function FaqAccordionItem({ q, a }: { q: string; a: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="hype-accordion-item">
+      <button className="hype-accordion-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span>{q}</span>
+        <ChevronDown size={18} className={`hype-accordion-chevron${open ? ' open' : ''}`} />
+      </button>
+      {open && <div className="hype-accordion-body">{a}</div>}
     </div>
   );
 }

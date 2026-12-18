@@ -1946,6 +1946,10 @@ video.poster { width: 100%; height: 100%; object-fit: cover; display: block; bac
 }
 .hype-accordion-chevron { transition: transform 0.2s ease; flex-shrink: 0; color: var(--muted); }
 .hype-accordion-chevron.open { transform: rotate(180deg); color: var(--accent); }
+.hype-accordion-body {
+  padding: 0 18px 18px;
+  font-size: 14px; color: var(--muted); line-height: 1.6;
+}
 
 @media (min-width: 860px) {
   .hype-layout-row { flex-direction: row; align-items: flex-start; }
