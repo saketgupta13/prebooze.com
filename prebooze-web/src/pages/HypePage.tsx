@@ -3,29 +3,28 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { catalog } from '../api';
 import type { Event } from '../types';
 import { fmtDate, fmtTime } from '../data/mock';
+import { eventPath, venuePath } from '../lib/urls';
 import { displayMinPrice, hasCurrentlyPaidTier } from '../lib/ticketTierPricing';
 import { formatFromPrice } from '../lib/formatPrice';
 import { useSeo } from '../lib/useSeo';
 import { useTicker } from '../lib/useTicker';
 import { useReveal } from '../lib/useReveal';
 import { PageLoader } from '../components/Loader';
+import ShareButton from '../components/ShareButton';
 import {
-  Calendar, MapPin, Sparkles, Flame, Music, Camera, PartyPopper, Palmtree, Ticket,
+  Calendar, MapPin, Sparkles, Flame, Music, Camera, PartyPopper, Palmtree, Ticket, ChevronDown,
 } from 'lucide-react';
 
 /** Reusable marketing landing page for a big event, separate from the real
  * /events/:slug page — meant for ad/social traffic. Admin flips
  * Event.isHypePage on; everything else here (lineup, tiers, venue photos,
  * date) reads off the same Event/Venue record EventDetail.tsx uses, so
- * there's no content to duplicate or keep in sync. The page's only job is
- * to funnel clicks into an app-store install (prebooze.com/app) — every
- * "Book Now" CTA deliberately goes there, not the real /events/:slug
- * checkout, since this page exists to drive app installs for this event
- * specifically. heroImageUrl is a
- * separate, text-free background (e.g. a cropped/cleaned poster) so the
- * hero isn't cluttered with the real poster's own marketing text/sponsor
- * logos; posterUrl (full branded design) stays untouched for the real
- * event page and share cards. */
+ * there's no content to duplicate or keep in sync. Book Now CTAs go to the
+ * real /events/:slug checkout. heroImageUrl is a separate, text-free
+ * background (e.g. a cropped/cleaned poster) so the hero isn't cluttered
+ * with the real poster's own marketing text/sponsor logos; posterUrl (full
+ * branded design) stays untouched for the real event page and share cards.
+ * layoutImageUrl is a distinct venue/seating-map image for its own section. */
 export default function HypePage() {
   const { slug } = useParams();
   const [event, setEvent] = useState<Event | null | undefined>(undefined);
@@ -48,10 +47,8 @@ export default function HypePage() {
   if (event === undefined) return <PageLoader />;
   if (event === null || !event.isHypePage) return <Navigate to={slug ? `/events/${slug}` : '/'} replace />;
 
-  // Every "Book Now" CTA on this page deliberately sends to the app-download
-  // page, not the real /events/:slug checkout — this page's whole point is
-  // funneling ad/social traffic into app installs, not a web booking flow.
-  const bookNowUrl = '/app';
+  const city = event.venue?.city ?? event.privateCity ?? '';
+  const realEventUrl = city ? eventPath(city, event.slug) : `/events/${event.slug}`;
   const minPrice = event.tiers?.length ? displayMinPrice(event.tiers, event.date) : 0;
   const priceLabel = event.tiers?.length ? formatFromPrice(minPrice, hasCurrentlyPaidTier(event.tiers, event.date)) : '';
   const msLeft = new Date(event.date).getTime() - Date.now();
@@ -71,8 +68,11 @@ export default function HypePage() {
               <span><Calendar size={16} /> {fmtDate(event.date)}, {fmtTime(event.date)}</span>
               {event.venue?.name && <span><MapPin size={16} /> {event.venue.name}</span>}
             </div>
+            <div style={{ marginBottom: 20 }}>
+              <ShareButton path={realEventUrl} text={`Check out ${event.title} on Prebooze 🎟️`} />
+            </div>
             <div className="hype-hero-ctas">
-              <Link to={bookNowUrl} className="hype-cta">
+              <Link to={realEventUrl} className="hype-cta">
                 <Ticket size={18} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
               </Link>
               {event.lineup?.length > 0 && (
@@ -103,51 +103,53 @@ export default function HypePage() {
 
       <Reveal><AppPromoStrip /></Reveal>
 
-      <Reveal>
-        <section className="hype-section hype-section-tight hype-two-col">
-          {/* Lineup */}
-          {event.lineup?.length > 0 && (
-            <div id="lineup">
-              <span className="hype-kicker">Who's playing</span>
-              <h2 className="hype-heading" style={{ marginBottom: 20 }}>Lineup</h2>
-              <div className="hype-lineup-grid">
-                {event.lineup.map((l, i) => (
-                  <div key={i} className={`hype-lineup-card${i === 0 ? ' headliner' : ''}`}>
-                    <div className="hype-lineup-avatar">
-                      {l.photoUrl ? <img src={l.photoUrl} alt={l.name} loading="lazy" /> : l.name.charAt(0)}
-                    </div>
-                    <div className="name">{l.name}</div>
-                    {l.role && <div className="role">{l.role}</div>}
+      {/* Lineup — full width */}
+      {event.lineup?.length > 0 && (
+        <Reveal>
+          <section id="lineup" className="hype-section hype-section-pad">
+            <span className="hype-kicker">Who's playing</span>
+            <h2 className="hype-heading" style={{ marginBottom: 24 }}>Lineup</h2>
+            <div className="hype-lineup-grid hype-lineup-grid-wide">
+              {event.lineup.map((l, i) => (
+                <div key={i} className="hype-lineup-card hype-lineup-card-plain">
+                  <div className="hype-lineup-avatar hype-lineup-avatar-big hype-lineup-avatar-plain">
+                    {l.photoUrl ? <img src={l.photoUrl} alt={l.name} loading="lazy" /> : l.name.charAt(0)}
                   </div>
-                ))}
-              </div>
+                  <div className="name">{l.name}</div>
+                  {l.role && <div className="role">{l.role}</div>}
+                </div>
+              ))}
             </div>
-          )}
+          </section>
+        </Reveal>
+      )}
 
-          {/* Feature bullets */}
-          {event.featureBullets && event.featureBullets.length > 0 && (
-            <div>
-              <span className="hype-kicker">What's in store</span>
-              <h2 className="hype-heading" style={{ marginBottom: 20 }}>Experience the Madness</h2>
-              <div className="hype-feature-grid">
-                {event.featureBullets.map((b, i) => (
-                  <div key={i} className="hype-feature-card">
-                    <div className="hype-feature-icon">{bulletIcon(b)}</div>
-                    <span>{b}</span>
-                  </div>
-                ))}
-              </div>
+      {/* Feature bullets — its own section below lineup */}
+      {event.featureBullets && event.featureBullets.length > 0 && (
+        <Reveal>
+          <section className="hype-section hype-section-pad">
+            <span className="hype-kicker">What's in store</span>
+            <h2 className="hype-heading" style={{ marginBottom: 24 }}>Experience the Madness</h2>
+            <div className="hype-feature-grid">
+              {event.featureBullets.map((b, i) => (
+                <div key={i} className="hype-feature-card">
+                  <div className="hype-feature-icon">{bulletIcon(b)}</div>
+                  <span>{b}</span>
+                </div>
+              ))}
             </div>
-          )}
-        </section>
-      </Reveal>
+          </section>
+        </Reveal>
+      )}
 
       {/* Venue showcase */}
       {event.venue?.galleryUrls && event.venue.galleryUrls.length > 0 && (
         <Reveal>
           <section className="hype-section hype-section-tight">
             <span className="hype-kicker">The venue</span>
-            <h2 className="hype-heading" style={{ marginBottom: 20 }}>{event.venue.name}</h2>
+            <Link to={venuePath(event.venue.city, event.venue.id)} className="hype-venue-link">
+              <h2 className="hype-heading" style={{ marginBottom: 20 }}>{event.venue.name}</h2>
+            </Link>
             <div className="hype-venue-card">
               <div className="hype-venue-gallery">
                 {event.venue.galleryUrls.slice(0, 6).map((url, i) => (
@@ -155,14 +157,43 @@ export default function HypePage() {
                 ))}
               </div>
               <div className="hype-venue-info">
-                <div>
+                <Link to={venuePath(event.venue.city, event.venue.id)}>
                   <div className="name">{event.venue.name}</div>
                   <div className="loc">{event.venue.locality ? `${event.venue.locality}, ` : ''}{event.venue.city}</div>
-                </div>
-                <Link to={bookNowUrl} className="hype-cta">
+                </Link>
+                <Link to={realEventUrl} className="hype-cta">
                   <Ticket size={16} /> Book Now
                 </Link>
               </div>
+            </div>
+          </section>
+        </Reveal>
+      )}
+
+      {/* Event layout — image left, description right */}
+      {event.layoutImageUrl && (
+        <Reveal>
+          <section className="hype-section hype-section-tight">
+            <span className="hype-kicker">Event layout</span>
+            <h2 className="hype-heading" style={{ marginBottom: 20 }}>Know your way around</h2>
+            <div className="hype-layout-row">
+              <img className="hype-layout-image" src={event.layoutImageUrl} alt={`${event.title} venue layout`} loading="lazy" />
+              <p className="hype-layout-text">{event.description}</p>
+            </div>
+          </section>
+        </Reveal>
+      )}
+
+      {/* Know Before You Go — accordion */}
+      {event.conditions?.length > 0 && (
+        <Reveal>
+          <section className="hype-section hype-section-tight">
+            <span className="hype-kicker">Good to know</span>
+            <h2 className="hype-heading" style={{ marginBottom: 20 }}>Know Before You Go</h2>
+            <div className="hype-accordion">
+              {event.conditions.slice(0, 10).map((c, i) => (
+                <AccordionItem key={i} index={i} text={c} />
+              ))}
             </div>
           </section>
         </Reveal>
@@ -173,11 +204,12 @@ export default function HypePage() {
         <Reveal>
           <section className="hype-section hype-section-tight">
             <div className="hype-tiers-card">
+              <div className="hype-tiers-glow" />
               <span className="hype-kicker">Tickets</span>
               <h2 className="hype-heading">Lock in your spot</h2>
               <div className="price">{priceLabel}</div>
               <div className="sub">{event.tiers.length} ticket types available — pick yours on the booking page.</div>
-              <Link to={bookNowUrl} className="hype-cta">
+              <Link to={realEventUrl} className="hype-cta">
                 <Ticket size={18} /> See Tickets & Book
               </Link>
             </div>
@@ -189,10 +221,22 @@ export default function HypePage() {
 
       {/* Sticky mobile CTA (hidden on desktop via CSS) */}
       <div className="hype-sticky-bar">
-        <Link to={bookNowUrl} className="hype-cta hype-cta-block">
+        <Link to={realEventUrl} className="hype-cta hype-cta-block">
           <Ticket size={18} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
         </Link>
       </div>
+    </div>
+  );
+}
+
+function AccordionItem({ index, text }: { index: number; text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="hype-accordion-item">
+      <button className="hype-accordion-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span>{String(index + 1).padStart(2, '0')}. {text.length > 60 && !open ? `${text.slice(0, 60)}…` : text}</span>
+        <ChevronDown size={18} className={`hype-accordion-chevron${open ? ' open' : ''}`} />
+      </button>
     </div>
   );
 }

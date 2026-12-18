@@ -119,6 +119,7 @@ export interface Event {
   isHypePage?: boolean;
   heroVideoUrl?: string | null;
   heroImageUrl?: string | null;
+  layoutImageUrl?: string | null;
   featureBullets?: string[];
   // The real catalog API (GET /events, GET /events/:slug) embeds the full
   // venue/organizer objects directly on the event — only present when the
