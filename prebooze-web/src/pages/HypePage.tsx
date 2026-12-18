@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { catalog } from '../api';
 import type { Event } from '../types';
@@ -8,6 +8,7 @@ import { displayMinPrice, hasCurrentlyPaidTier } from '../lib/ticketTierPricing'
 import { formatFromPrice } from '../lib/formatPrice';
 import { useSeo } from '../lib/useSeo';
 import { useTicker } from '../lib/useTicker';
+import { useReveal } from '../lib/useReveal';
 import { PageLoader } from '../components/Loader';
 import {
   Calendar, MapPin, Sparkles, Flame, Music, Camera, PartyPopper, Palmtree, Ticket,
@@ -55,121 +56,164 @@ export default function HypePage() {
 
   return (
     <div className="hype-page">
-      {/* 1. Hero */}
+      {/* Hero */}
       <div className="hype-hero">
-        {heroImage && <img src={heroImage} alt={event.title} loading="eager" fetchPriority="high" />}
-        <div className="hype-hero-gradient" />
+        {heroImage && <img className="hype-hero-bg" src={heroImage} alt={event.title} loading="eager" fetchPriority="high" />}
+        <div className="hype-hero-vignette" />
         <div className="hype-hero-content">
-          <h1>{event.title}</h1>
-          <div className="hype-meta-row">
-            <span><Calendar size={15} /> {fmtDate(event.date)}, {fmtTime(event.date)}</span>
-            {event.venue?.name && <span><MapPin size={15} /> {event.venue.name}</span>}
+          <div className="hype-hero-inner">
+            <span className="hype-eyebrow"><Sparkles size={13} /> {event.category}{event.subCategory ? ` · ${event.subCategory}` : ''}</span>
+            <h1>{event.title}</h1>
+            <div className="hype-meta-row">
+              <span><Calendar size={16} /> {fmtDate(event.date)}, {fmtTime(event.date)}</span>
+              {event.venue?.name && <span><MapPin size={16} /> {event.venue.name}</span>}
+            </div>
+            <div className="hype-hero-ctas">
+              <Link to={realEventUrl} className="hype-cta">
+                <Ticket size={18} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
+              </Link>
+              {event.lineup?.length > 0 && (
+                <a href="#lineup" className="hype-cta hype-cta-ghost">See Lineup</a>
+              )}
+            </div>
           </div>
-          <Link to={realEventUrl} className="hype-cta">
-            <Ticket size={17} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
-          </Link>
         </div>
       </div>
 
-      <AppPromoStrip />
-
-      {/* 3. Countdown */}
+      {/* Floating countdown overlapping the hero edge */}
       {countdown && (
-        <section className="hype-section">
-          <h2 className="hype-heading">Countdown to the night</h2>
-          <div className="hype-countdown-row">
-            {(['days', 'hours', 'minutes', 'seconds'] as const).map((unit) => (
-              <div key={unit} className="hype-countdown-cell">
-                <div className="num">{countdown[unit]}</div>
-                <div className="unit">{unit}</div>
-              </div>
+        <div className="hype-countdown-float">
+          <div className="hype-countdown-card">
+            <span className="hype-countdown-label">Counting down</span>
+            {(['days', 'hours', 'minutes', 'seconds'] as const).map((unit, i) => (
+              <Fragment key={unit}>
+                {i > 0 && <span className="hype-countdown-sep">:</span>}
+                <div className="hype-countdown-cell">
+                  <div className="num">{String(countdown[unit]).padStart(2, '0')}</div>
+                  <div className="unit">{unit}</div>
+                </div>
+              </Fragment>
             ))}
           </div>
-        </section>
+        </div>
       )}
 
-      {/* 4. Lineup */}
-      {event.lineup?.length > 0 && (
-        <section className="hype-section">
-          <h2 className="hype-heading">Lineup</h2>
-          <div className="hype-lineup-row">
-            {event.lineup.map((l, i) => (
-              <div key={i} className="hype-lineup-card">
-                <div className="hype-lineup-avatar">{l.name.charAt(0)}</div>
-                <div className="name">{l.name}</div>
-                {l.role && <div className="role">{l.role}</div>}
+      <Reveal><AppPromoStrip /></Reveal>
+
+      <Reveal>
+        <section className="hype-section hype-section-tight hype-two-col">
+          {/* Lineup */}
+          {event.lineup?.length > 0 && (
+            <div id="lineup">
+              <span className="hype-kicker">Who's playing</span>
+              <h2 className="hype-heading" style={{ marginBottom: 20 }}>Lineup</h2>
+              <div className="hype-lineup-grid">
+                {event.lineup.map((l, i) => (
+                  <div key={i} className={`hype-lineup-card${i === 0 ? ' headliner' : ''}`}>
+                    <div className="hype-lineup-avatar">
+                      {l.photoUrl ? <img src={l.photoUrl} alt={l.name} loading="lazy" /> : l.name.charAt(0)}
+                    </div>
+                    <div className="name">{l.name}</div>
+                    {l.role && <div className="role">{l.role}</div>}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
-      )}
+            </div>
+          )}
 
-      {/* 5. Feature bullets */}
-      {event.featureBullets && event.featureBullets.length > 0 && (
-        <section className="hype-section">
-          <h2 className="hype-heading">Experience the Madness</h2>
-          <div className="hype-feature-grid">
-            {event.featureBullets.map((b, i) => (
-              <div key={i} className="hype-feature-card">
-                {bulletIcon(b)}
-                <span>{b}</span>
+          {/* Feature bullets */}
+          {event.featureBullets && event.featureBullets.length > 0 && (
+            <div>
+              <span className="hype-kicker">What's in store</span>
+              <h2 className="hype-heading" style={{ marginBottom: 20 }}>Experience the Madness</h2>
+              <div className="hype-feature-grid">
+                {event.featureBullets.map((b, i) => (
+                  <div key={i} className="hype-feature-card">
+                    <div className="hype-feature-icon">{bulletIcon(b)}</div>
+                    <span>{b}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </section>
-      )}
+      </Reveal>
 
-      {/* 6. Venue showcase */}
+      {/* Venue showcase */}
       {event.venue?.galleryUrls && event.venue.galleryUrls.length > 0 && (
-        <section className="hype-section">
-          <h2 className="hype-heading">{event.venue.name}</h2>
-          <div className="hype-venue-row">
-            {event.venue.galleryUrls.map((url, i) => (
-              <img key={i} src={url} alt={`${event.venue?.name} photo ${i + 1}`} loading="lazy" />
-            ))}
-          </div>
-        </section>
+        <Reveal>
+          <section className="hype-section hype-section-tight">
+            <span className="hype-kicker">The venue</span>
+            <h2 className="hype-heading" style={{ marginBottom: 20 }}>{event.venue.name}</h2>
+            <div className="hype-venue-card">
+              <div className="hype-venue-gallery">
+                {event.venue.galleryUrls.slice(0, 6).map((url, i) => (
+                  <img key={i} src={url} alt={`${event.venue?.name} photo ${i + 1}`} loading="lazy" />
+                ))}
+              </div>
+              <div className="hype-venue-info">
+                <div>
+                  <div className="name">{event.venue.name}</div>
+                  <div className="loc">{event.venue.locality ? `${event.venue.locality}, ` : ''}{event.venue.city}</div>
+                </div>
+                <Link to={realEventUrl} className="hype-cta">
+                  <Ticket size={16} /> Book Now
+                </Link>
+              </div>
+            </div>
+          </section>
+        </Reveal>
       )}
 
-      {/* 7. Tiers teaser */}
+      {/* Tiers teaser */}
       {event.tiers?.length > 0 && (
-        <section className="hype-section">
-          <div className="hype-tiers-card">
-            <h2 className="hype-heading" style={{ marginBottom: 0 }}>Tickets</h2>
-            <div className="price">{priceLabel}</div>
-            <div className="sub">{event.tiers.length} ticket types available — pick yours on the booking page.</div>
-            <Link to={realEventUrl} className="hype-cta">
-              <Ticket size={17} /> See Tickets & Book
-            </Link>
-          </div>
-        </section>
+        <Reveal>
+          <section className="hype-section hype-section-tight">
+            <div className="hype-tiers-card">
+              <span className="hype-kicker">Tickets</span>
+              <h2 className="hype-heading">Lock in your spot</h2>
+              <div className="price">{priceLabel}</div>
+              <div className="sub">{event.tiers.length} ticket types available — pick yours on the booking page.</div>
+              <Link to={realEventUrl} className="hype-cta">
+                <Ticket size={18} /> See Tickets & Book
+              </Link>
+            </div>
+          </section>
+        </Reveal>
       )}
 
-      <AppPromoStrip />
+      <Reveal><AppPromoStrip /></Reveal>
 
-      {/* Sticky mobile CTA */}
+      {/* Sticky mobile CTA (hidden on desktop via CSS) */}
       <div className="hype-sticky-bar">
         <Link to={realEventUrl} className="hype-cta hype-cta-block">
-          <Ticket size={17} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
+          <Ticket size={18} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
         </Link>
       </div>
     </div>
   );
 }
 
+function Reveal({ children }: { children: ReactNode }) {
+  const [ref, visible] = useReveal<HTMLDivElement>();
+  return <div ref={ref} className={`hype-reveal${visible ? ' in' : ''}`}>{children}</div>;
+}
+
 function AppPromoStrip() {
   return (
     <div className="hype-promo-strip">
-      <div className="hype-promo-text">
-        Get 15% OFF on the Prebooze App — use code <span className="hype-promo-code">PBAPP15</span>
-      </div>
-      <div className="hype-promo-badges">
-        <a href="https://apps.apple.com/in/app/prebooze/id6830486402">
-          <img src="/badges/app-store.svg" alt="Download the Prebooze app on the App Store" height={34} />
-        </a>
-        <a href="https://play.google.com/store/apps/details?id=com.prebooze.guest">
-          <img src="/badges/google-play.svg" alt="Get the Prebooze app on Google Play" height={34} />
-        </a>
+      <div className="hype-promo-inner">
+        <div className="hype-promo-text">
+          Get 15% OFF on the Prebooze App — use code <span className="hype-promo-code">PBAPP15</span>
+        </div>
+        <div className="hype-promo-badges">
+          <a href="https://apps.apple.com/in/app/prebooze/id6830486402">
+            <img src="/badges/app-store.svg" alt="Download the Prebooze app on the App Store" height={34} />
+          </a>
+          <a href="https://play.google.com/store/apps/details?id=com.prebooze.guest">
+            <img src="/badges/google-play.svg" alt="Get the Prebooze app on Google Play" height={34} />
+          </a>
+        </div>
       </div>
     </div>
   );
@@ -179,7 +223,7 @@ function AppPromoStrip() {
  * variety, falls back to Sparkles for anything unmatched. */
 function bulletIcon(bullet: string): ReactNode {
   const b = bullet.toLowerCase();
-  const size = 26;
+  const size = 22;
   if (b.includes('firework') || b.includes('flame') || b.includes('fire')) return <Flame size={size} />;
   if (b.includes('photo') || b.includes('zone') || b.includes('instagram')) return <Camera size={size} />;
   if (b.includes('music') || b.includes('edm') || b.includes('bollywood') || b.includes('dj')) return <Music size={size} />;

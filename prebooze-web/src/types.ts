@@ -29,6 +29,10 @@ export interface LineupItem {
   // registers, findLineup() matching them by name takes over automatically
   // and this is ignored — see EventDetail.tsx's lineup section.
   instagramUrl?: string;
+  // Real photo for lineup-heavy marketing surfaces (HypePage.tsx) — optional,
+  // falls back to an initial-letter avatar when unset. Lives inside this
+  // Json blob rather than a new Prisma column since LineupItem has none.
+  photoUrl?: string;
 }
 
 export interface PartyRule {
