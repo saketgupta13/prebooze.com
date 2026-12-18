@@ -3,7 +3,6 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { catalog } from '../api';
 import type { Event } from '../types';
 import { fmtDate, fmtTime } from '../data/mock';
-import { eventPath } from '../lib/urls';
 import { displayMinPrice, hasCurrentlyPaidTier } from '../lib/ticketTierPricing';
 import { formatFromPrice } from '../lib/formatPrice';
 import { useSeo } from '../lib/useSeo';
@@ -19,8 +18,10 @@ import {
  * Event.isHypePage on; everything else here (lineup, tiers, venue photos,
  * date) reads off the same Event/Venue record EventDetail.tsx uses, so
  * there's no content to duplicate or keep in sync. The page's only job is
- * to funnel clicks into the real checkout at eventPath(...) — it
- * deliberately never renders the full tier picker itself. heroImageUrl is a
+ * to funnel clicks into an app-store install (prebooze.com/app) — every
+ * "Book Now" CTA deliberately goes there, not the real /events/:slug
+ * checkout, since this page exists to drive app installs for this event
+ * specifically. heroImageUrl is a
  * separate, text-free background (e.g. a cropped/cleaned poster) so the
  * hero isn't cluttered with the real poster's own marketing text/sponsor
  * logos; posterUrl (full branded design) stays untouched for the real
@@ -47,8 +48,10 @@ export default function HypePage() {
   if (event === undefined) return <PageLoader />;
   if (event === null || !event.isHypePage) return <Navigate to={slug ? `/events/${slug}` : '/'} replace />;
 
-  const city = event.venue?.city ?? event.privateCity ?? '';
-  const realEventUrl = city ? eventPath(city, event.slug) : `/events/${event.slug}`;
+  // Every "Book Now" CTA on this page deliberately sends to the app-download
+  // page, not the real /events/:slug checkout — this page's whole point is
+  // funneling ad/social traffic into app installs, not a web booking flow.
+  const bookNowUrl = '/app';
   const minPrice = event.tiers?.length ? displayMinPrice(event.tiers, event.date) : 0;
   const priceLabel = event.tiers?.length ? formatFromPrice(minPrice, hasCurrentlyPaidTier(event.tiers, event.date)) : '';
   const msLeft = new Date(event.date).getTime() - Date.now();
@@ -69,7 +72,7 @@ export default function HypePage() {
               {event.venue?.name && <span><MapPin size={16} /> {event.venue.name}</span>}
             </div>
             <div className="hype-hero-ctas">
-              <Link to={realEventUrl} className="hype-cta">
+              <Link to={bookNowUrl} className="hype-cta">
                 <Ticket size={18} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
               </Link>
               {event.lineup?.length > 0 && (
@@ -156,7 +159,7 @@ export default function HypePage() {
                   <div className="name">{event.venue.name}</div>
                   <div className="loc">{event.venue.locality ? `${event.venue.locality}, ` : ''}{event.venue.city}</div>
                 </div>
-                <Link to={realEventUrl} className="hype-cta">
+                <Link to={bookNowUrl} className="hype-cta">
                   <Ticket size={16} /> Book Now
                 </Link>
               </div>
@@ -174,7 +177,7 @@ export default function HypePage() {
               <h2 className="hype-heading">Lock in your spot</h2>
               <div className="price">{priceLabel}</div>
               <div className="sub">{event.tiers.length} ticket types available — pick yours on the booking page.</div>
-              <Link to={realEventUrl} className="hype-cta">
+              <Link to={bookNowUrl} className="hype-cta">
                 <Ticket size={18} /> See Tickets & Book
               </Link>
             </div>
@@ -186,7 +189,7 @@ export default function HypePage() {
 
       {/* Sticky mobile CTA (hidden on desktop via CSS) */}
       <div className="hype-sticky-bar">
-        <Link to={realEventUrl} className="hype-cta hype-cta-block">
+        <Link to={bookNowUrl} className="hype-cta hype-cta-block">
           <Ticket size={18} /> Book Now{priceLabel ? ` — ${priceLabel}` : ''}
         </Link>
       </div>
