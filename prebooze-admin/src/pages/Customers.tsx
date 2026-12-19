@@ -105,8 +105,21 @@ export default function Customers() {
   // stray trailing space (real data: 2 Hyderabad + 2 Nagpur rows) makes an
   // exact-match Set show the same city twice otherwise.
   const cityOptions = useMemo(() => [...new Set(customers.map((c) => c.city?.trim()).filter((c): c is string => !!c))].sort(), [customers]);
-  const eventOptions = useMemo(() => [...new Set(customers.flatMap((c) => c.events || []))].sort(), [customers]);
-  const orgOptions = useMemo(() => [...new Set(customers.flatMap((c) => c.organizers || []))].sort(), [customers]);
+  // Scoped to the selected city (when one is picked) so the dropdown only
+  // offers events/organizers real customers from that city actually booked,
+  // instead of every event/organizer across the whole directory.
+  const cityScoped = useMemo(() => (cityF === 'all' ? customers : customers.filter((c) => c.city?.trim() === cityF)), [customers, cityF]);
+  const eventOptions = useMemo(() => [...new Set(cityScoped.flatMap((c) => c.events || []))].sort(), [cityScoped]);
+  const orgOptions = useMemo(() => [...new Set(cityScoped.flatMap((c) => c.organizers || []))].sort(), [cityScoped]);
+
+  // If the city changes and the previously-picked event/organizer no longer
+  // appears in the (now city-scoped) options, drop it back to "all" rather
+  // than silently filtering against a value the dropdown no longer shows.
+  useEffect(() => {
+    if (eventF !== 'all' && !eventOptions.includes(eventF)) setEventF('all');
+    if (orgF !== 'all' && !orgOptions.includes(orgF)) setOrgF('all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cityF]);
 
   const list = useMemo(() => {
     let l = customers;
