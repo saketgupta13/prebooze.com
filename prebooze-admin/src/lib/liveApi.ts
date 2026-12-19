@@ -580,6 +580,10 @@ export interface LiveCustomer {
   // name filters. Empty for a guest with no bookings yet.
   events: string[];
   organizers: string[];
+  // Same data as events/organizers above, but paired — a guest can have
+  // booked events from more than one organizer, so this is what actually
+  // lets the event dropdown narrow once an organizer is picked.
+  eventOrgPairs: { event: string; organizer: string | null }[];
 }
 /** Full profile — admin-only detail view (GET /admin/customers/:id).
  * Organizers never get this shape; they only ever see the basic

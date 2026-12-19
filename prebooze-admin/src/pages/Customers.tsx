@@ -109,25 +109,41 @@ export default function Customers() {
   // offers events/organizers real customers from that city actually booked,
   // instead of every event/organizer across the whole directory.
   const cityScoped = useMemo(() => (cityF === 'all' ? customers : customers.filter((c) => c.city?.trim() === cityF)), [customers, cityF]);
-  const eventOptions = useMemo(() => [...new Set(cityScoped.flatMap((c) => c.events || []))].sort(), [cityScoped]);
   const orgOptions = useMemo(() => [...new Set(cityScoped.flatMap((c) => c.organizers || []))].sort(), [cityScoped]);
+  // Event options narrow further once an organizer is picked — only the
+  // events that organizer actually ran (via eventOrgPairs, since a flat
+  // events[] list can't say which event belongs to which organizer).
+  const eventOptions = useMemo(() => {
+    const pairs = cityScoped.flatMap((c) => c.eventOrgPairs || []);
+    const relevant = orgF === 'all' ? pairs : pairs.filter((p) => p.organizer === orgF);
+    return [...new Set(relevant.map((p) => p.event))].sort();
+  }, [cityScoped, orgF]);
 
-  // If the city changes and the previously-picked event/organizer no longer
-  // appears in the (now city-scoped) options, drop it back to "all" rather
-  // than silently filtering against a value the dropdown no longer shows.
+  // If the city/organizer changes and the previously-picked event/organizer
+  // no longer appears in the (now scoped) options, drop it back to "all"
+  // rather than silently filtering against a value the dropdown no longer shows.
   useEffect(() => {
-    if (eventF !== 'all' && !eventOptions.includes(eventF)) setEventF('all');
     if (orgF !== 'all' && !orgOptions.includes(orgF)) setOrgF('all');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cityF]);
+  useEffect(() => {
+    if (eventF !== 'all' && !eventOptions.includes(eventF)) setEventF('all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cityF, orgF]);
 
   const list = useMemo(() => {
     let l = customers;
     if (cityF !== 'all') l = l.filter((c) => c.city?.trim() === cityF);
     if (platformF !== 'all') l = l.filter((c) => (c.lastLoginPlatform || 'none') === platformF);
     if (genderF !== 'all') l = l.filter((c) => (c.gender || 'none') === genderF);
-    if (eventF !== 'all') l = l.filter((c) => (c.events || []).includes(eventF));
     if (orgF !== 'all') l = l.filter((c) => (c.organizers || []).includes(orgF));
+    if (eventF !== 'all') {
+      l = l.filter((c) =>
+        orgF !== 'all'
+          ? (c.eventOrgPairs || []).some((p) => p.event === eventF && p.organizer === orgF)
+          : (c.events || []).includes(eventF),
+      );
+    }
     if (query.trim()) {
       const q = query.toLowerCase();
       l = l.filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q));

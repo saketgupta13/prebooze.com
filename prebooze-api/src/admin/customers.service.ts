@@ -52,12 +52,17 @@ export class CustomersService {
     });
     const eventsByUser = new Map<string, Set<string>>();
     const organizersByUser = new Map<string, Set<string>>();
+    // Event+organizer kept paired (not just two separate flat lists) so the
+    // Customers page can scope the event dropdown to whichever organizer is
+    // selected — a customer can have booked events from several organizers,
+    // so flat arrays alone can't say which event belongs to which.
+    const pairsByUser = new Map<string, Set<string>>(); // Set of `${event}\u0000${organizer}` (organizer '' if none)
     for (const b of bookings) {
       if (!b.event) continue;
       (eventsByUser.get(b.userId) ?? eventsByUser.set(b.userId, new Set()).get(b.userId)!).add(b.event.title);
-      if (b.event.organizer?.brandName) {
-        (organizersByUser.get(b.userId) ?? organizersByUser.set(b.userId, new Set()).get(b.userId)!).add(b.event.organizer.brandName);
-      }
+      const org = b.event.organizer?.brandName ?? '';
+      if (org) (organizersByUser.get(b.userId) ?? organizersByUser.set(b.userId, new Set()).get(b.userId)!).add(org);
+      (pairsByUser.get(b.userId) ?? pairsByUser.set(b.userId, new Set()).get(b.userId)!).add(`${b.event.title}\u0000${org}`);
     }
 
     return users.map((u) => {
@@ -80,6 +85,10 @@ export class CustomersService {
         lastLoginPlatform: u.lastLoginPlatform || undefined,
         events: [...(eventsByUser.get(u.id) ?? [])],
         organizers: [...(organizersByUser.get(u.id) ?? [])],
+        eventOrgPairs: [...(pairsByUser.get(u.id) ?? [])].map((p) => {
+          const [event, organizer] = p.split('\u0000');
+          return { event, organizer: organizer || null };
+        }),
       };
     });
   }
