@@ -16,14 +16,14 @@ const fmt = (n: number) => Math.round(n).toLocaleString('en-IN');
 // Session-scoped only: a fresh tab/login starts clean rather than carrying
 // over a filter from days ago.
 const FILTERS_KEY = 'prebooze-admin:customers-filters';
-function loadSavedFilters(): { query: string; cityF: string; platformF: string; genderF: string } {
+function loadSavedFilters(): { query: string; cityF: string; platformF: string; genderF: string; eventF: string; orgF: string } {
   try {
     const raw = sessionStorage.getItem(FILTERS_KEY);
-    if (raw) return { query: '', cityF: 'all', platformF: 'all', genderF: 'all', ...JSON.parse(raw) };
+    if (raw) return { query: '', cityF: 'all', platformF: 'all', genderF: 'all', eventF: 'all', orgF: 'all', ...JSON.parse(raw) };
   } catch {
     // sessionStorage unavailable (private window, etc.) — fall through to defaults
   }
-  return { query: '', cityF: 'all', platformF: 'all', genderF: 'all' };
+  return { query: '', cityF: 'all', platformF: 'all', genderF: 'all', eventF: 'all', orgF: 'all' };
 }
 
 // Same options CustomerDetail.tsx's own edit form offers — kept identical
@@ -75,14 +75,16 @@ export default function Customers() {
   const [cityF, setCityF] = useState(saved.cityF);
   const [platformF, setPlatformF] = useState(saved.platformF);
   const [genderF, setGenderF] = useState(saved.genderF);
+  const [eventF, setEventF] = useState(saved.eventF);
+  const [orgF, setOrgF] = useState(saved.orgF);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(FILTERS_KEY, JSON.stringify({ query, cityF, platformF, genderF }));
+      sessionStorage.setItem(FILTERS_KEY, JSON.stringify({ query, cityF, platformF, genderF, eventF, orgF }));
     } catch {
       // sessionStorage unavailable — filters just won't survive this navigation, no crash
     }
-  }, [query, cityF, platformF, genderF]);
+  }, [query, cityF, platformF, genderF, eventF, orgF]);
 
   const load = () => {
     setLoading(true);
@@ -103,18 +105,22 @@ export default function Customers() {
   // stray trailing space (real data: 2 Hyderabad + 2 Nagpur rows) makes an
   // exact-match Set show the same city twice otherwise.
   const cityOptions = useMemo(() => [...new Set(customers.map((c) => c.city?.trim()).filter((c): c is string => !!c))].sort(), [customers]);
+  const eventOptions = useMemo(() => [...new Set(customers.flatMap((c) => c.events || []))].sort(), [customers]);
+  const orgOptions = useMemo(() => [...new Set(customers.flatMap((c) => c.organizers || []))].sort(), [customers]);
 
   const list = useMemo(() => {
     let l = customers;
     if (cityF !== 'all') l = l.filter((c) => c.city?.trim() === cityF);
     if (platformF !== 'all') l = l.filter((c) => (c.lastLoginPlatform || 'none') === platformF);
     if (genderF !== 'all') l = l.filter((c) => (c.gender || 'none') === genderF);
+    if (eventF !== 'all') l = l.filter((c) => (c.events || []).includes(eventF));
+    if (orgF !== 'all') l = l.filter((c) => (c.organizers || []).includes(orgF));
     if (query.trim()) {
       const q = query.toLowerCase();
       l = l.filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q));
     }
     return l;
-  }, [customers, query, cityF, platformF, genderF]);
+  }, [customers, query, cityF, platformF, genderF, eventF, orgF]);
 
   const gate = useLiveGate(TITLE, session);
   if (gate) return gate;
@@ -165,6 +171,28 @@ export default function Customers() {
             <option key={g} value={g}>{g}</option>
           ))}
           <option value="none">Not set</option>
+        </select>
+        <select
+          className="chip"
+          style={{ appearance: 'none', cursor: 'pointer', background: eventF !== 'all' ? 'var(--green)' : 'var(--bg)', color: eventF !== 'all' ? 'var(--on-green)' : '#c7cbb9' }}
+          value={eventF}
+          onChange={(e) => setEventF(e.target.value)}
+        >
+          <option value="all">All events ▾</option>
+          {eventOptions.map((e) => (
+            <option key={e} value={e}>{e}</option>
+          ))}
+        </select>
+        <select
+          className="chip"
+          style={{ appearance: 'none', cursor: 'pointer', background: orgF !== 'all' ? 'var(--green)' : 'var(--bg)', color: orgF !== 'all' ? 'var(--on-green)' : '#c7cbb9' }}
+          value={orgF}
+          onChange={(e) => setOrgF(e.target.value)}
+        >
+          <option value="all">All organizers ▾</option>
+          {orgOptions.map((o) => (
+            <option key={o} value={o}>{o}</option>
+          ))}
         </select>
         <span className="tiny hint">
           {list.length === customers.length ? `${customers.length} customers` : `${list.length} of ${customers.length} customers`}

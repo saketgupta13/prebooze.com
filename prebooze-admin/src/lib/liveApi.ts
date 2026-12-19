@@ -575,6 +575,11 @@ export interface LiveCustomer {
   // Which surface this guest most recently logged in from — see User.
   // lastLoginPlatform's own schema comment.
   lastLoginPlatform?: string;
+  // Distinct event titles / organizer brand names this guest has a real,
+  // non-cancelled booking against — powers the Customers page's event/org
+  // name filters. Empty for a guest with no bookings yet.
+  events: string[];
+  organizers: string[];
 }
 /** Full profile — admin-only detail view (GET /admin/customers/:id).
  * Organizers never get this shape; they only ever see the basic

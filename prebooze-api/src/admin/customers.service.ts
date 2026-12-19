@@ -41,6 +41,25 @@ export class CustomersService {
     });
     const statsByUser = new Map(stats.map((s) => [s.userId, s]));
 
+    // Distinct event/organizer names each customer has booked — powers the
+    // "filter by event/organizer name" dropdowns on the Customers page.
+    // Pulled separately from the groupBy above since that can't carry
+    // relation fields; a single booking per (user, event) pair is enough
+    // here, so Set dedupes rather than a second groupBy.
+    const bookings = await this.prisma.booking.findMany({
+      where: { userId: { in: users.map((u) => u.id) }, status: { not: 'cancelled' } },
+      select: { userId: true, event: { select: { title: true, organizer: { select: { brandName: true } } } } },
+    });
+    const eventsByUser = new Map<string, Set<string>>();
+    const organizersByUser = new Map<string, Set<string>>();
+    for (const b of bookings) {
+      if (!b.event) continue;
+      (eventsByUser.get(b.userId) ?? eventsByUser.set(b.userId, new Set()).get(b.userId)!).add(b.event.title);
+      if (b.event.organizer?.brandName) {
+        (organizersByUser.get(b.userId) ?? organizersByUser.set(b.userId, new Set()).get(b.userId)!).add(b.event.organizer.brandName);
+      }
+    }
+
     return users.map((u) => {
       const s = statsByUser.get(u.id);
       return {
@@ -59,6 +78,8 @@ export class CustomersService {
         status: u.blocked ? 'blocked' : u.idVerified ? 'active' : 'unverified',
         segment: u.role || u.roleStatus ? 'organizers' : 'guests',
         lastLoginPlatform: u.lastLoginPlatform || undefined,
+        events: [...(eventsByUser.get(u.id) ?? [])],
+        organizers: [...(organizersByUser.get(u.id) ?? [])],
       };
     });
   }
