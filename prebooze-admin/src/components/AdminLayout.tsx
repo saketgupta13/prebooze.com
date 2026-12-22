@@ -11,7 +11,7 @@ import {
   Megaphone, Star, Gift, MapPin, Landmark, Globe, Mic, Wallet, Banknote, Receipt,
   CircleDollarSign, Building2, Tag, TrendingUp, BarChart3, Image, Film, MessageCircle,
   HelpCircle, FolderTree, Tags, PenLine, FileText, ScrollText, Compass, UserCog, Mail, LifeBuoy,
-  Settings, User, Search, Bell, ArrowRight, X, MoreHorizontal, Radio, Sparkles, Rocket, ArrowLeftRight, Send,
+  Settings, User, Search, Bell, ArrowRight, X, MoreHorizontal, Radio, Sparkles, Rocket, ArrowLeftRight, Send, PhoneCall,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -91,9 +91,25 @@ const EXTRA_NAV: { to: string; icon: LucideIcon; label: string; end?: boolean }[
   { to: '/profile', icon: User, label: 'Profile' },
 ];
 
+// Sales-calling program — deliberately NOT in MAIN_NAV/NAV_MODULE: those
+// feed the generic "Owner sees every module" rule, but this pair of queues
+// is working-staff tooling for Sales Person/Sales Manager specifically, not
+// an admin screen (admin's own view into the program is the Sales Manager
+// report, a separate thing) — see the custom role check in visibleTo below
+// instead of the usual permission-module lookup.
+const SALES_CALLING_NAV: { to: string; icon: LucideIcon; label: string; end?: boolean }[] = [
+  { to: '/sales-calling/carts', icon: PhoneCall, label: 'Abandoned carts (calling)' },
+  { to: '/sales-calling/customers', icon: PhoneCall, label: 'Customers (calling)' },
+];
+// Sales Manager only — editing an intern's city coverage/targets, which is
+// a people-management action, not a queue to work — kept as its own route
+// rather than folded into the queue pages, same reasoning Staff & roles is
+// already its own page rather than living inside e.g. Events.
+const SALES_ROSTER_NAV = { to: '/sales-calling/roster', icon: UserCog, label: 'Sales roster' };
+
 // Every admin section, searchable by name — "jump to X" rather than
 // searching data records (that's the second half of the search results).
-const SECTION_NAV = [...MAIN_NAV, ...CONTENT_NAV, ...EXTRA_NAV];
+const SECTION_NAV = [...MAIN_NAV, ...CONTENT_NAV, ...EXTRA_NAV, ...SALES_CALLING_NAV, SALES_ROSTER_NAV];
 
 // Which PERM_MODULES cell (see prebooze-admin's data.ts / prebooze-api's
 // staff.service.ts — identical strings on both sides) actually gates each
@@ -202,6 +218,17 @@ export default function AdminLayout() {
           if (staffMeta.permissions[module]?.view) set.add(to);
         }
       }
+      // Sales-calling queues: role-gated directly, not through NAV_MODULE —
+      // deliberately excludes Owner (see SALES_CALLING_NAV's own comment).
+      // A Sales Person only gets their own queue; a Sales Manager also gets
+      // the roster (city coverage/targets, the 'approve' half of the module).
+      if (staffMeta.roleName === 'Sales Person' || staffMeta.roleName === 'Sales Manager') {
+        set.add('/sales-calling/carts');
+        set.add('/sales-calling/customers');
+      }
+      if (staffMeta.roleName === 'Sales Manager') {
+        set.add('/sales-calling/roster');
+      }
     }
     return set;
   }, [staffMeta]);
@@ -209,6 +236,10 @@ export default function AdminLayout() {
   const mainNav = useMemo(() => MAIN_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
   const contentNav = useMemo(() => CONTENT_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
   const extraNav = useMemo(() => EXTRA_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
+  const salesCallingNav = useMemo(
+    () => [...SALES_CALLING_NAV, SALES_ROSTER_NAV].filter((n) => visibleTo.has(n.to)),
+    [visibleTo],
+  );
   const mobileNav = useMemo(() => MOBILE_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
   const sectionNav = useMemo(() => SECTION_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
 
@@ -220,7 +251,7 @@ export default function AdminLayout() {
   // first section they can actually use instead — their real landing page.
   const location = useLocation();
   const needsLandingRedirect = staffMeta && staffMeta.roleName !== 'Owner' && location.pathname === '/' && !visibleTo.has('/');
-  const landingTo = mainNav[0]?.to ?? contentNav[0]?.to ?? extraNav.find((n) => n.to !== '/profile')?.to ?? '/profile';
+  const landingTo = mainNav[0]?.to ?? contentNav[0]?.to ?? salesCallingNav[0]?.to ?? extraNav.find((n) => n.to !== '/profile')?.to ?? '/profile';
 
   const results = useMemo<SearchResult[]>(() => {
     const q = query.trim().toLowerCase();
@@ -345,6 +376,13 @@ export default function AdminLayout() {
           ))}
           {contentNav.length > 0 && <div className="group">Content</div>}
           {contentNav.map((n) => (
+            <NavLink key={n.to} to={n.to} className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`}>
+              <n.icon size={16} />
+              <span>{n.label}</span>
+            </NavLink>
+          ))}
+          {salesCallingNav.length > 0 && <div className="group">Sales calling</div>}
+          {salesCallingNav.map((n) => (
             <NavLink key={n.to} to={n.to} className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`}>
               <n.icon size={16} />
               <span>{n.label}</span>
