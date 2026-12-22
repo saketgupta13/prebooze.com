@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma.service';
 import { TEST_PHONE_NUMBERS } from '../common/test-phone-numbers';
 import { NotificationsService } from './notifications.service';
 import { WhatsappService } from '../notifications/whatsapp';
+import { toCitySlug } from '../common/city-slug';
 
 /**
  * Core rotation/attribution logic for the sales-calling program — shared by
@@ -233,29 +234,37 @@ export class SalesAssignmentService {
 
     const dueCarts = await this.prisma.cart.findMany({
       where: { nextFollowUpAt: { lte: now }, reminderSentAt: null, assignedToId: { not: null } },
-      select: { id: true, assignedToId: true, user: { select: { name: true } }, assignedTo: { select: { phone: true } } },
+      select: {
+        id: true, assignedToId: true,
+        user: { select: { name: true, phone: true } },
+        event: { select: { title: true, slug: true, venue: { select: { city: true } }, privateCity: true } },
+      },
     });
     for (const c of dueCarts) {
-      const text = `Callback due now — ${c.user.name || 'a guest'} (abandoned cart)`;
-      await this.notifications.notifyStaff(c.assignedToId!, '📞', text, '/sales-calling/carts');
-      // Same 'staff_alert' AiSensy campaign/template the rest of admin
-      // already uses for staff-facing WhatsApp alerts (StaffAlertsService)
-      // — reused here rather than a new template, since that's its own
-      // real-world approval step that would otherwise block this from
-      // ever actually sending (see WhatsappService's own comment).
-      if (c.assignedTo?.phone) await this.wa.send(c.assignedTo.phone, 'staff_alert', [text]).catch(() => {});
+      await this.notifications.notifyStaff(c.assignedToId!, '📞', `Callback due now — ${c.user.name || 'a guest'} (abandoned cart)`, '/sales-calling/carts');
+      // Real guest-facing WhatsApp — same 'cart_reminder' campaign/message
+      // the automated abandoned-cart nudge already sends (CartsService.
+      // remind), just re-triggered at the sales callback time too, to the
+      // GUEST, not the Sales Person — a staff-facing send here was a real
+      // mistake caught by Saket 2026-12-22, this is the corrected version.
+      const city = c.event.venue?.city ?? c.event.privateCity;
+      const eventUrl = `${process.env.WEB_APP_URL ?? ''}${city ? `/${toCitySlug(city)}` : ''}/events/${c.event.slug}`;
+      await this.wa.send(c.user.phone, 'cart_reminder', [c.user.name || 'there', c.event.title, eventUrl]).catch(() => {});
       await this.prisma.cart.update({ where: { id: c.id }, data: { reminderSentAt: now } });
       n++;
     }
 
     const dueCustomers = await this.prisma.customerOutreach.findMany({
       where: { nextFollowUpAt: { lte: now }, reminderSentAt: null, assignedToId: { not: null } },
-      select: { id: true, assignedToId: true, user: { select: { name: true } }, assignedTo: { select: { phone: true } } },
+      select: { id: true, assignedToId: true, user: { select: { name: true } } },
     });
     for (const c of dueCustomers) {
-      const text = `Callback due now — ${c.user.name || 'a customer'}`;
-      await this.notifications.notifyStaff(c.assignedToId!, '📞', text, '/sales-calling/customers');
-      if (c.assignedTo?.phone) await this.wa.send(c.assignedTo.phone, 'staff_alert', [text]).catch(() => {});
+      // No real, approved guest-facing WhatsApp template exists yet for a
+      // generic (non-cart) callback nudge — Saket's explicit call,
+      // 2026-12-22: skip WhatsApp here for now rather than guess a
+      // campaign name that would fail silently on AiSensy's side. Staff
+      // still gets their own in-app reminder below.
+      await this.notifications.notifyStaff(c.assignedToId!, '📞', `Callback due now — ${c.user.name || 'a customer'}`, '/sales-calling/customers');
       await this.prisma.customerOutreach.update({ where: { id: c.id }, data: { reminderSentAt: now } });
       n++;
     }
