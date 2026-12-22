@@ -68,8 +68,14 @@ export class SalesAssignmentService {
    * the sticky/first-touch rule actually stick: calling this repeatedly for
    * the same user is always safe. */
   async bindUserIfUnattributed(userId: string, city: string | null): Promise<string | null> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { salesAttributedToId: true, city: true } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { salesAttributedToId: true, city: true, salesExcluded: true } });
     if (!user) return null;
+    // A guest who books directly through Prebooze's own channels — never
+    // queued, never assigned, regardless of city/rotation (Saket's ask,
+    // 2026-12-22). Checked here, the one real choke point every
+    // assignment path (cart, customer queue, future link-click) already
+    // goes through, rather than a separate guard per call site.
+    if (user.salesExcluded) return null;
     if (user.salesAttributedToId) return user.salesAttributedToId;
     const resolvedCity = (city ?? user.city)?.trim();
     if (!resolvedCity) return null;

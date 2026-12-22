@@ -164,15 +164,25 @@ model User {
   // different Sales Person, or re-visiting the same link, is a no-op) —
   // same one-time-bind convention as Referral's referrerId, just scoped to
   // "whose customer is this for calling/reporting purposes" rather than a
-  // reward. Every booking this guest ever makes, any channel, gets stamped
-  // from this field at booking time (see Booking.salesAttributedToId),
-  // mirroring how Booking.promoterRef already works off a shared affiliate
-  // link — this is that same mechanism for sales-calling attribution.
-  // An admin/Sales Manager can still override it by hand for a genuine
-  // mis-assignment; nothing else in the system ever reassigns it.
+  // reward. An admin/Sales Manager can still override it by hand for a
+  // genuine mis-assignment; nothing else in the system ever reassigns it.
+  // NOTE: this is only "who's assigned to call them" — it does NOT by
+  // itself credit any booking. Booking.salesAttributedToId is a separate,
+  // narrower field only ever set at the moment a Sales Person explicitly
+  // marks a call outcome "Converted" (Saket's correction, 2026-12-22: a
+  // guest who books on their own, through Prebooze's normal checkout,
+  // must never count toward anyone's target/incentive just because they
+  // happened to be sitting in someone's queue).
   salesAttributedToId String?
   salesAttributedTo   Staff?   @relation("UserSalesAttributed", fields: [salesAttributedToId], references: [id])
   customerOutreach    CustomerOutreach?
+  // Real guests who book directly through Prebooze's own channels and
+  // should never enter the sales-calling program at all (Saket's ask,
+  // 2026-12-22, starting with a guest who books through other established
+  // relationships, not cold-call conversion) — checked at every assignment
+  // choke point (SalesAssignmentService.bindUserIfUnattributed), not a
+  // hardcoded identifier anywhere in source.
+  salesExcluded Boolean @default(false)
 
   coupons             Coupon[]
   kycSubmissions      KycSubmission[]
@@ -1732,15 +1742,17 @@ model Booking {
   promoterVia        String?
 
   // Sales-calling attribution — who, if anyone, gets credit for this sale.
-  // Stamped once at booking creation from whichever source applies: the
-  // cart it recovered (Cart.assignedToId) for abandoned-cart recovery, or
-  // the booking user's own sticky User.salesAttributedToId for everything
-  // else (a sales-shared link, or a general-queue conversion). Mirrors
-  // promoterRef's affiliate-attribution mechanism exactly, just for the
-  // sales-calling program instead of the promoter program — no commission
-  // tied to it yet (reporting/performance only), but kept as its own
-  // locked-at-sale-time field rather than a live lookup so a later change
-  // to who a guest is attributed to never rewrites a past sale's credit.
+  // NEVER stamped automatically at booking creation (that was the original
+  // design and a real bug: a guest who just books normally on their own,
+  // through Prebooze's own checkout, was getting silently credited to
+  // whoever happened to be assigned to call them, including someone who
+  // never actually spoke to them — caught via a real direct-booking guest,
+  // 2026-12-22). Set ONLY by SalesCallingService.logCartCall/
+  // logCustomerCall at the exact moment a Sales Person marks that call's
+  // outcome "Converted" — this is the real "did a human actually convert
+  // this sale" signal the incentive program counts against, not mere
+  // queue membership. Locked in then, not a live lookup, so a later
+  // reassignment never rewrites a past sale's credit.
   salesAttributedToId String?
   salesAttributedTo   Staff?  @relation("BookingSalesAttributed", fields: [salesAttributedToId], references: [id])
 

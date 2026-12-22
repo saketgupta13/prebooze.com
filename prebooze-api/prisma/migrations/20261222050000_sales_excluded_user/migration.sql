@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "salesExcluded" BOOLEAN NOT NULL DEFAULT false;

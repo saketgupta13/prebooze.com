@@ -153,6 +153,20 @@ export class SalesCallingService {
         reminderSentAt: null, // fresh callback (or clearing one) always resets eligibility for its own reminder
       },
     });
+
+    // The ONLY place a cart-recovery sale ever gets sales-calling credit —
+    // see Booking.salesAttributedToId's own schema comment for why this
+    // moved here from automatic booking-time stamping (Saket's correction,
+    // 2026-12-22). Scoped to this cart's own event, not just the user, so
+    // a different booking the same guest made elsewhere never gets
+    // credited by accident.
+    if (outcome === 'converted') {
+      const recent = await this.prisma.booking.findFirst({
+        where: { userId: cart.userId, eventId: cart.eventId, salesAttributedToId: null, status: 'confirmed', subtotal: { gt: 0 } },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (recent) await this.prisma.booking.update({ where: { id: recent.id }, data: { salesAttributedToId: cart.assignedToId } });
+    }
   }
 
   async logCustomerCall(outreachId: string, loggedByStaffId: string, outcome: string, note: string | undefined, nextFollowUpAt: string | undefined, callerStaffId?: string, force?: boolean) {
@@ -175,16 +189,16 @@ export class SalesCallingService {
       },
     });
 
-    // "Converted" has no cart to auto-link a booking from (unlike
-    // abandoned-cart recovery) — best-effort attach to this user's most
-    // recent still-unattributed confirmed booking, so a call that closed
-    // right then and there doesn't need a separate manual booking-picker
-    // step. A booking made through a different channel days later, or one
-    // that already has its own attribution, is left alone rather than
-    // guessed at.
+    // Same "only at the moment of Converted" rule as logCartCall — this
+    // queue isn't tied to one event, so there's no eventId to scope by;
+    // best-effort attach to this user's most recent still-unattributed
+    // paid confirmed booking instead, so a call that closed right then
+    // doesn't need a separate manual booking-picker step. A booking made
+    // through a different channel days later, or one that already has its
+    // own attribution, is left alone rather than guessed at.
     if (outcome === 'converted') {
       const recent = await this.prisma.booking.findFirst({
-        where: { userId: row.userId, salesAttributedToId: null, status: 'confirmed' },
+        where: { userId: row.userId, salesAttributedToId: null, status: 'confirmed', subtotal: { gt: 0 } },
         orderBy: { createdAt: 'desc' },
       });
       if (recent) await this.prisma.booking.update({ where: { id: recent.id }, data: { salesAttributedToId: row.assignedToId } });
