@@ -17,8 +17,12 @@ export class SalesAssignmentService {
    * deterministic rotation order — not insertion order, which could change
    * if a row gets re-created, and not name (two interns could share one). */
   private async eligibleStaffForCity(city: string) {
+    // roleName: 'Sales Person' only — a Sales Manager assigns/oversees the
+    // queue, they don't take calls themselves, even if salesCities/
+    // salesActive happen to be set on their row too (e.g. for the roster
+    // page's own city-coverage display).
     return this.prisma.staff.findMany({
-      where: { salesActive: true, salesCities: { has: city } },
+      where: { salesActive: true, salesCities: { has: city }, roleName: 'Sales Person' },
       select: { id: true },
       orderBy: { id: 'asc' },
     });
