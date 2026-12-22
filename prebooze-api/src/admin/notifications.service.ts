@@ -11,8 +11,14 @@ import { PrismaService } from '../prisma.service';
 export class NotificationsService {
   constructor(private prisma: PrismaService) {}
 
-  async list() {
-    return this.prisma.adminNotification.findMany({ orderBy: { createdAt: 'desc' }, take: 50 });
+  /** A Sales Person sees ONLY their own personal notifications (right now,
+   * just call-back reminders) — never the shared admin-wide feed, which
+   * has nothing to do with their job and was confusing to see mixed in
+   * (real feedback 2026-12-22). Everyone else keeps seeing the shared feed
+   * exactly as before; nobody else's personal rows ever leak into it. */
+  async list(staffId?: string, roleName?: string) {
+    const where = roleName === 'Sales Person' ? { staffId } : { staffId: null };
+    return this.prisma.adminNotification.findMany({ where, orderBy: { createdAt: 'desc' }, take: 50 });
   }
 
   async markRead(id: string) {
@@ -29,5 +35,11 @@ export class NotificationsService {
   /** Fire-and-forget — never blocks the real action it's attached to. */
   async notify(icon: string, text: string, to?: string) {
     await this.prisma.adminNotification.create({ data: { icon, text, to } }).catch(() => {});
+  }
+
+  /** Same as notify(), but scoped to one Staff member — only they will
+   * ever see it (see list()'s role branch above). */
+  async notifyStaff(staffId: string, icon: string, text: string, to?: string) {
+    await this.prisma.adminNotification.create({ data: { icon, text, to, staffId } }).catch(() => {});
   }
 }

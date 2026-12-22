@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Tag, SearchBox } from '../components/ui';
+import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
   liveSalesCalling, LiveApiError, CART_CALL_OUTCOMES, CUSTOMER_CALL_OUTCOMES,
   type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff,
@@ -41,13 +41,26 @@ function CallLogForm({ outcomes, labels, onSubmit, busy }: {
         {outcomes.map((o) => <option key={o} value={o}>{labels[o]}</option>)}
       </select>
       <input className="input" style={{ padding: '4px 6px', fontSize: 12, flex: 1, minWidth: 120 }} placeholder="Note…" value={note} onChange={(e) => setNote(e.target.value)} />
-      <input type="datetime-local" className="input" style={{ padding: '4px 6px', fontSize: 12, width: 170 }} value={nextAt} onChange={(e) => setNextAt(e.target.value)} title="Next callback (optional)" />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <label className="tiny muted" style={{ fontSize: 10 }}>Call back on (optional)</label>
+        <input type="datetime-local" className="input" style={{ padding: '4px 6px', fontSize: 12, width: 190 }} value={nextAt} onChange={(e) => setNextAt(e.target.value)} />
+      </div>
       <button type="button" className="btn btn-pri btn-sm" disabled={busy} onClick={() => onSubmit(outcome, note, nextAt)}>
         {busy ? 'Saving…' : 'Log call'}
       </button>
     </div>
   );
 }
+
+// 'not_contacted' is a synthetic tab key, not a real followUpOutcome value
+// — a cart with no outcome logged yet still needs its own tab to land in.
+const CART_TABS: { key: string; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'not_contacted', label: 'Not contacted' },
+  { key: 'no_answer', label: 'No answer' },
+  { key: 'declined', label: 'Declined' },
+  { key: 'will_book', label: 'Will book' },
+];
 
 export function SalesCallingCarts() {
   const session = useLiveSession();
@@ -57,6 +70,9 @@ export function SalesCallingCarts() {
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState('all');
+  const [eventF, setEventF] = useState('all');
+  const [orgF, setOrgF] = useState('all');
 
   const load = () => {
     setLoading(true);
@@ -67,9 +83,24 @@ export function SalesCallingCarts() {
   const gate = useLiveGate('Sales calling — carts', session);
   if (gate) return gate;
 
-  const list = query.trim()
-    ? rows.filter((r) => (r.user.name + r.user.phone + r.event.title).toLowerCase().includes(query.trim().toLowerCase()))
-    : rows;
+  const eventOptions = [...new Set(rows.map((r) => r.event.title))].sort();
+  const orgOptions = [...new Set(rows.map((r) => r.event.organizer?.brandName).filter((n): n is string => !!n))].sort();
+
+  const byTab = (r: LiveSalesCart) => (tab === 'all' ? true : tab === 'not_contacted' ? !r.followUpOutcome : r.followUpOutcome === tab);
+  let list = rows.filter(byTab);
+  if (eventF !== 'all') list = list.filter((r) => r.event.title === eventF);
+  if (orgF !== 'all') list = list.filter((r) => r.event.organizer?.brandName === orgF);
+  if (query.trim()) {
+    const q = query.trim().toLowerCase();
+    list = list.filter((r) => (r.user.name + r.user.phone + r.event.title).toLowerCase().includes(q));
+  }
+
+  // Tab counts off the FULL set (not the event/org/search-narrowed list) —
+  // the tab strip is a status breakdown of everything in the queue, same
+  // "done vs left" framing as the summary row below, not of whatever
+  // filter happens to be active.
+  const tabCounts = Object.fromEntries(CART_TABS.map((t) => [t.key, rows.filter((r) => (t.key === 'all' ? true : t.key === 'not_contacted' ? !r.followUpOutcome : r.followUpOutcome === t.key)).length]));
+  const doneCount = rows.filter((r) => !!r.followUpOutcome).length;
 
   const logCall = async (id: string, outcome: string, note: string, nextAt: string) => {
     setBusyId(id);
@@ -88,18 +119,47 @@ export function SalesCallingCarts() {
       <LiveHeaderBar title="Abandoned carts — my queue" session={session} />
       <div className="page-hd">
         <h1 className="page-title">Abandoned carts to call</h1>
-        <Tag label={`${list.length} in queue`} cls="tag-amber" />
+        <Tag label={`${rows.length} total`} cls="tag-amber" />
       </div>
       {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
-      <SearchBox value={query} onChange={setQuery} placeholder="Search name, phone, event…" />
+
+      <div className="kpi-grid">
+        <Kpi label="Total in queue" value={rows.length} />
+        <Kpi label="Done (called at least once)" value={doneCount} />
+        <Kpi label="Left to call" value={rows.length - doneCount} alert={rows.length - doneCount > 0} />
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {CART_TABS.map((t) => (
+          <button
+            key={t.key} type="button" className={`chip ${tab === t.key ? 'on' : ''}`}
+            onClick={() => setTab(t.key)}
+          >
+            {t.label} ({tabCounts[t.key]})
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <SearchBox value={query} onChange={setQuery} placeholder="Search name, phone, event…" style={{ flex: 1, minWidth: 180 }} />
+        <select className="input chip" style={{ width: 170 }} value={eventF} onChange={(e) => setEventF(e.target.value)}>
+          <option value="all">All events ▾</option>
+          {eventOptions.map((e) => <option key={e} value={e}>{e}</option>)}
+        </select>
+        <select className="input chip" style={{ width: 170 }} value={orgF} onChange={(e) => setOrgF(e.target.value)}>
+          <option value="all">All organizers ▾</option>
+          {orgOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      </div>
+
       {loading && <div className="tiny muted">Loading…</div>}
-      {!loading && list.length === 0 && <div className="card muted small">Nothing in your queue right now.</div>}
+      {!loading && list.length === 0 && <div className="card muted small">Nothing here right now.</div>}
       {list.map((c) => (
         <div key={c.id} className="card" style={{ padding: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
               <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span></div>
-              <div className="tiny muted">{c.event.title} · ₹{c.total} · {c.user.city || 'no city'}</div>
+              <div className="tiny muted">{c.event.title}{c.event.organizer ? ` (${c.event.organizer.brandName})` : ''} · ₹{c.total} · {c.user.city || 'no city'}</div>
             </div>
             <div style={{ textAlign: 'right' }}>
               {c.followUpOutcome && <Tag label={CART_OUTCOME_LABELS[c.followUpOutcome] ?? c.followUpOutcome} cls={c.followUpOutcome === 'will_book' ? 'tag-green' : c.followUpOutcome === 'declined' ? 'tag-red' : 'tag-amber'} />}
@@ -118,6 +178,8 @@ export function SalesCallingCarts() {
   );
 }
 
+const CUSTOMER_TABS = ['All', 'New', 'Contacted', 'Interested', 'Converted', 'Not interested', 'Unreachable'];
+
 export function SalesCallingCustomers() {
   const session = useLiveSession();
   const { token } = session;
@@ -126,6 +188,7 @@ export function SalesCallingCustomers() {
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState('All');
 
   const load = () => {
     setLoading(true);
@@ -136,9 +199,13 @@ export function SalesCallingCustomers() {
   const gate = useLiveGate('Sales calling — customers', session);
   if (gate) return gate;
 
-  const list = query.trim()
-    ? rows.filter((r) => (r.user.name + r.user.phone).toLowerCase().includes(query.trim().toLowerCase()))
-    : rows;
+  let list = tab === 'All' ? rows : rows.filter((r) => r.status === tab);
+  if (query.trim()) {
+    const q = query.trim().toLowerCase();
+    list = list.filter((r) => (r.user.name + r.user.phone).toLowerCase().includes(q));
+  }
+  const tabCounts = Object.fromEntries(CUSTOMER_TABS.map((t) => [t, t === 'All' ? rows.length : rows.filter((r) => r.status === t).length]));
+  const doneCount = rows.filter((r) => r.status !== 'New').length;
 
   const logCall = async (id: string, outcome: string, note: string, nextAt: string) => {
     setBusyId(id);
@@ -157,12 +224,27 @@ export function SalesCallingCustomers() {
       <LiveHeaderBar title="Customers — my queue" session={session} />
       <div className="page-hd">
         <h1 className="page-title">Customers to call</h1>
-        <Tag label={`${list.length} in queue`} cls="tag-amber" />
+        <Tag label={`${rows.length} total`} cls="tag-amber" />
       </div>
       {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
+
+      <div className="kpi-grid">
+        <Kpi label="Total in queue" value={rows.length} />
+        <Kpi label="Done (called at least once)" value={doneCount} />
+        <Kpi label="Left to call" value={rows.length - doneCount} alert={rows.length - doneCount > 0} />
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {CUSTOMER_TABS.map((t) => (
+          <button key={t} type="button" className={`chip ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
+            {t} ({tabCounts[t]})
+          </button>
+        ))}
+      </div>
+
       <SearchBox value={query} onChange={setQuery} placeholder="Search name, phone…" />
       {loading && <div className="tiny muted">Loading…</div>}
-      {!loading && list.length === 0 && <div className="card muted small">Nothing in your queue right now.</div>}
+      {!loading && list.length === 0 && <div className="card muted small">Nothing here right now.</div>}
       {list.map((c) => (
         <div key={c.id} className="card" style={{ padding: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>

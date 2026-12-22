@@ -1831,7 +1831,7 @@ export interface LiveCallLog { id: string; staffId: string; outcome: string; not
 export interface LiveSalesCart {
   id: string; userId: string; eventId: string; total: number; createdAt: string;
   user: { name: string; phone: string; city: string };
-  event: { title: string; date: string };
+  event: { title: string; date: string; organizer: { brandName: string } | null };
   assignedTo: { id: string; name: string } | null;
   contactedAt: string | null; followUpOutcome: string | null; followUpNote: string | null; nextFollowUpAt: string | null;
   callLogs: LiveCallLog[];

@@ -7,14 +7,9 @@ import { CatalogService } from '../catalog/catalog.service';
 import { notifyEventOwner } from '../common/notify-event-owner';
 import { OrgNotificationsService } from '../notifications/org-notifications';
 import { GuestNotificationsService } from '../notifications/guest-notifications';
+import { TEST_PHONE_NUMBERS } from '../common/test-phone-numbers';
 
 const HOLD_TTL_MS = 8 * 60 * 1000; // matches HoldsService/OrganizerService — a cart still `active` past this is abandoned
-
-// Real phone numbers the team itself uses for testing (OTP checks, booking
-// flow QA, etc.) — never real guests, so they shouldn't ever get a real
-// "you forgot your cart" WhatsApp/email. Exact strings match normalizePhone's
-// output shape ("+91 XXXXXXXXXX").
-const TEST_PHONE_NUMBERS = ['+91 9579573727', '+91 8788003601'];
 
 // Same formula as CatalogService.isEventOver — a cart for an event that's
 // already finished isn't a recoverable abandonment, there's nothing left

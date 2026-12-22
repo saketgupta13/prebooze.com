@@ -235,6 +235,15 @@ export class CronService {
     if (n) this.log.log(`Sales-calling: queued ${n} new customer(s)`);
   }
 
+  /** Same 5-min cadence as the other sales-calling ticks — a due callback
+   * should notify its owner within a few minutes of coming due, not wait
+   * for a slower sweep. */
+  @Cron('*/5 * * * *')
+  async salesCallbackReminderTick() {
+    const n = await this.salesAssignment.sendDueCallbackReminders();
+    if (n) this.log.log(`Sales-calling: sent ${n} callback reminder(s)`);
+  }
+
   /** Every 10 minutes — a safety net for exactly the gap that caused a real
    * 2026-09-25 incident: a guest's PhonePe payment was confirmed COMPLETED
    * by PhonePe itself, but her booking was never created because the

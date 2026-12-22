@@ -1409,6 +1409,15 @@ model AdminNotification {
   to        String?
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  // Null = the original shared admin-wide feed, unchanged. Set = a personal
+  // notification only that one Staff member ever sees (right now, only the
+  // sales-calling callback reminder uses this) — NotificationsService.list
+  // branches on the caller's role: a Sales Person sees ONLY their own
+  // staffId rows, never the shared feed; everyone else keeps seeing the
+  // shared feed exactly as before, never anyone's personal rows.
+  staffId String?
+  staff   Staff?  @relation(fields: [staffId], references: [id])
 }
 
 model TicketTier {
@@ -2108,6 +2117,12 @@ model Cart {
   assignedToId String?
   assignedTo   Staff?    @relation(fields: [assignedToId], references: [id])
   callLogs     CallLog[]
+  // Set once a callback-reminder notification has gone out for the
+  // CURRENT nextFollowUpAt value — cleared back to null every time a new
+  // call logs a new callback time (see SalesCallingService.logCartCall),
+  // so a changed callback gets its own fresh reminder rather than silently
+  // reusing a stale "already reminded" flag from an earlier callback.
+  reminderSentAt DateTime?
 
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
@@ -2144,6 +2159,8 @@ model CustomerOutreach {
   // Scheduled callback — same convention as Cart.nextFollowUpAt.
   nextFollowUpAt DateTime?
   note           String?
+  // Same reset-on-new-callback convention as Cart.reminderSentAt.
+  reminderSentAt DateTime?
 
   callLogs CallLog[]
 
@@ -2633,11 +2650,12 @@ model Staff {
   callTarget       Int? // calls/day
   conversionTarget Int? // bookings/week
 
-  assignedCarts      Cart[]
-  outreachCustomers  CustomerOutreach[]
-  attributedUsers    User[]             @relation("UserSalesAttributed")
-  attributedBookings Booking[]          @relation("BookingSalesAttributed")
-  callLogs           CallLog[]
+  assignedCarts       Cart[]
+  outreachCustomers   CustomerOutreach[]
+  attributedUsers     User[]             @relation("UserSalesAttributed")
+  attributedBookings  Booking[]          @relation("BookingSalesAttributed")
+  callLogs            CallLog[]
+  personalNotifications AdminNotification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

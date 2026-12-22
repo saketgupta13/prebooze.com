@@ -40,7 +40,7 @@ export class SalesCallingService {
       where: { assignedToId: { not: null }, ...(staffId ? { assignedToId: staffId } : {}) },
       include: {
         user: { select: { name: true, phone: true, city: true } },
-        event: { select: { title: true, date: true } },
+        event: { select: { title: true, date: true, organizer: { select: { brandName: true } } } },
         assignedTo: { select: { id: true, name: true } },
         callLogs: { orderBy: { calledAt: 'desc' } },
       },
@@ -85,6 +85,7 @@ export class SalesCallingService {
         followUpOutcome: outcome,
         followUpNote: note,
         nextFollowUpAt: nextFollowUpAt ? new Date(nextFollowUpAt) : null,
+        reminderSentAt: null, // fresh callback (or clearing one) always resets eligibility for its own reminder
       },
     });
   }
@@ -104,6 +105,7 @@ export class SalesCallingService {
         lastCallAt: new Date(),
         note,
         nextFollowUpAt: nextFollowUpAt ? new Date(nextFollowUpAt) : null,
+        reminderSentAt: null,
       },
     });
 

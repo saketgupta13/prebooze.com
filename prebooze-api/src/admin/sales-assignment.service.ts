@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { TEST_PHONE_NUMBERS } from '../common/test-phone-numbers';
+import { NotificationsService } from './notifications.service';
 
 /**
  * Core rotation/attribution logic for the sales-calling program — shared by
@@ -11,7 +13,10 @@ import { PrismaService } from '../prisma.service';
  */
 @Injectable()
 export class SalesAssignmentService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notifications: NotificationsService,
+  ) {}
 
   /** Every active Sales Person covering `city`, sorted by id for a
    * deterministic rotation order — not insertion order, which could change
@@ -159,7 +164,7 @@ export class SalesAssignmentService {
     const HOLD_TTL_MS = 8 * 60 * 1000;
     const cutoff = new Date(Date.now() - HOLD_TTL_MS);
     const carts = await this.prisma.cart.findMany({
-      where: { status: 'active', assignedToId: null, createdAt: { lt: cutoff } },
+      where: { status: 'active', assignedToId: null, createdAt: { lt: cutoff }, user: { phone: { notIn: TEST_PHONE_NUMBERS } } },
       select: { id: true, bookingPayload: true },
     });
     // An organizer-initiated offline payment-link cart isn't a real
@@ -183,7 +188,7 @@ export class SalesAssignmentService {
    * marker, checked via the relation being absent. */
   async queueUnassignedCustomers(): Promise<number> {
     const users = await this.prisma.user.findMany({
-      where: { salesAttributedToId: null, city: { not: '' }, customerOutreach: null, deletedAt: null },
+      where: { salesAttributedToId: null, city: { not: '' }, customerOutreach: null, deletedAt: null, phone: { notIn: TEST_PHONE_NUMBERS } },
       select: { id: true, city: true },
       take: 500, // one bite at a time — plenty for a periodic tick, avoids a huge single transaction on first run
     });
@@ -194,6 +199,41 @@ export class SalesAssignmentService {
       await this.prisma.customerOutreach.create({ data: { userId: u.id, city: u.city, assignedToId: staffId } });
       n++;
     }
+    return n;
+  }
+
+  /** Cron entry point — any cart/customer with a due callback
+   * (nextFollowUpAt in the past) that hasn't been reminded for THIS
+   * callback yet gets a personal notification pushed to whoever it's
+   * assigned to. reminderSentAt is what makes this idempotent across
+   * ticks — cleared back to null every time a fresh callback is set (see
+   * SalesCallingService.logCartCall/logCustomerCall), so a changed
+   * callback always gets its own reminder rather than silently reusing a
+   * stale flag. */
+  async sendDueCallbackReminders(): Promise<number> {
+    const now = new Date();
+    let n = 0;
+
+    const dueCarts = await this.prisma.cart.findMany({
+      where: { nextFollowUpAt: { lte: now }, reminderSentAt: null, assignedToId: { not: null } },
+      select: { id: true, assignedToId: true, user: { select: { name: true } } },
+    });
+    for (const c of dueCarts) {
+      await this.notifications.notifyStaff(c.assignedToId!, '📞', `Callback due now — ${c.user.name || 'a guest'} (abandoned cart)`, '/sales-calling/carts');
+      await this.prisma.cart.update({ where: { id: c.id }, data: { reminderSentAt: now } });
+      n++;
+    }
+
+    const dueCustomers = await this.prisma.customerOutreach.findMany({
+      where: { nextFollowUpAt: { lte: now }, reminderSentAt: null, assignedToId: { not: null } },
+      select: { id: true, assignedToId: true, user: { select: { name: true } } },
+    });
+    for (const c of dueCustomers) {
+      await this.notifications.notifyStaff(c.assignedToId!, '📞', `Callback due now — ${c.user.name || 'a customer'}`, '/sales-calling/customers');
+      await this.prisma.customerOutreach.update({ where: { id: c.id }, data: { reminderSentAt: now } });
+      n++;
+    }
+
     return n;
   }
 }
