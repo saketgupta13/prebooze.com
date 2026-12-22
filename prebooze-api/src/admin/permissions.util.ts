@@ -29,6 +29,13 @@ export const PERM_MODULES = [
   'Leads',
   'Support tickets',
   'Push notifications',
+  // Sales-calling program (abandoned-cart + general-customer queues, the
+  // Sales Manager's reassign/report dashboard, Sales Person's own queue) —
+  // deliberately separate from 'Abandoned carts'/'Customers' above, which
+  // stay admin's own full-directory views. A Sales Manager/Sales Person
+  // role gets this module and NOT those two; an admin role keeps both the
+  // way it always has, and doesn't need this one to see everything.
+  'Sales calling',
 ] as const;
 
 export interface PermSet {

@@ -16,6 +16,7 @@ import { SocialService } from '../social/social.service';
 import { PhonePeService } from '../payments/phonepe.service';
 import { GuestNotificationsService } from '../notifications/guest-notifications';
 import { BroadcastService } from './broadcast.service';
+import { SalesAssignmentService } from './sales-assignment.service';
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -43,6 +44,7 @@ export class CronService {
     private phonepe: PhonePeService,
     private guestNotifications: GuestNotificationsService,
     private broadcast: BroadcastService,
+    private salesAssignment: SalesAssignmentService,
   ) {}
 
   /** Payouts are never marked paid automatically — there's no real bank
@@ -212,6 +214,25 @@ export class CronService {
   async cartAutoNudgeTick() {
     const { sent } = await this.carts.sendAutoNudges();
     if (sent) this.log.log(`Cart auto-nudge: WhatsApp+email reminder sent to ${sent} abandoned cart(s)`);
+  }
+
+  /** Sales-calling program — same cadence as the nudge tick above, but a
+   * separate scan: assignment is a one-time stamp (see SalesAssignmentService's
+   * own comment), not a repeating reminder, so it doesn't share the nudge's
+   * dedup/supersede bookkeeping. */
+  @Cron('*/5 * * * *')
+  async salesCartAssignmentTick() {
+    const n = await this.salesAssignment.assignUnassignedAbandonedCarts();
+    if (n) this.log.log(`Sales-calling: assigned ${n} abandoned cart(s)`);
+  }
+
+  /** General customer-outreach queue — slower cadence than the cart tick
+   * since there's no time-sensitive hold expiry to chase here, just "has
+   * anyone unattributed shown up since the last pass". */
+  @Cron('*/15 * * * *')
+  async salesCustomerQueueTick() {
+    const n = await this.salesAssignment.queueUnassignedCustomers();
+    if (n) this.log.log(`Sales-calling: queued ${n} new customer(s)`);
   }
 
   /** Every 10 minutes — a safety net for exactly the gap that caused a real

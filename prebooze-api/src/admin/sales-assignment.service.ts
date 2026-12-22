@@ -1,0 +1,195 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
+
+/**
+ * Core rotation/attribution logic for the sales-calling program — shared by
+ * the abandoned-cart queue, the general customer queue, the launch-time
+ * backlog split, and the pause/remove redistribution flow. One
+ * implementation so "who's next" can never drift between call sites the
+ * way duplicated logic tends to (same lesson as common/notify-event-owner.ts
+ * and lib/events.ts's isEventOver).
+ */
+@Injectable()
+export class SalesAssignmentService {
+  constructor(private prisma: PrismaService) {}
+
+  /** Every active Sales Person covering `city`, sorted by id for a
+   * deterministic rotation order — not insertion order, which could change
+   * if a row gets re-created, and not name (two interns could share one). */
+  private async eligibleStaffForCity(city: string) {
+    return this.prisma.staff.findMany({
+      where: { salesActive: true, salesCities: { has: city } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  /** Returns the next Staff id to assign in `city`'s `queueType` rotation,
+   * and durably advances the cursor to it — or null if nobody currently
+   * covers that city. Storing lastAssignedStaffId (not a numeric index)
+   * means adding/removing/pausing an intern never desyncs the pointer: the
+   * next pick is always just "whoever comes right after the last id we
+   * actually used", recomputed against today's real eligible list. */
+  async nextInRotation(city: string, queueType: 'cart' | 'customer'): Promise<string | null> {
+    const eligible = await this.eligibleStaffForCity(city);
+    if (eligible.length === 0) return null;
+
+    const cursor = await this.prisma.cityRotationCursor.findUnique({ where: { city_queueType: { city, queueType } } });
+    const lastIdx = cursor?.lastAssignedStaffId ? eligible.findIndex((s) => s.id === cursor.lastAssignedStaffId) : -1;
+    // lastIdx === -1 covers both "never assigned yet" and "the last person
+    // we picked is no longer eligible" (paused/removed/dropped this city)
+    // — either way, start over from the top of today's list rather than
+    // erroring or skipping someone.
+    const next = eligible[(lastIdx + 1) % eligible.length].id;
+
+    await this.prisma.cityRotationCursor.upsert({
+      where: { city_queueType: { city, queueType } },
+      create: { city, queueType, lastAssignedStaffId: next },
+      update: { lastAssignedStaffId: next },
+    });
+    return next;
+  }
+
+  /** The single entry point for "this user needs a sales owner" — used by
+   * both queue triggers and the launch backlog split. No-ops (returns the
+   * existing value) if the user is already attributed, which is what makes
+   * the sticky/first-touch rule actually stick: calling this repeatedly for
+   * the same user is always safe. */
+  async bindUserIfUnattributed(userId: string, city: string | null): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { salesAttributedToId: true, city: true } });
+    if (!user) return null;
+    if (user.salesAttributedToId) return user.salesAttributedToId;
+    const resolvedCity = (city ?? user.city)?.trim();
+    if (!resolvedCity) return null;
+    const staffId = await this.nextInRotation(resolvedCity, 'customer');
+    if (!staffId) return null;
+    await this.prisma.user.update({ where: { id: userId }, data: { salesAttributedToId: staffId } });
+    return staffId;
+  }
+
+  /** Explicit link-click bind — same no-op-if-already-set rule as
+   * bindUserIfUnattributed, just assigning a SPECIFIC staff id (the one
+   * whose link was clicked) instead of picking one via rotation. This is
+   * the "first person who ever reached them keeps the customer" rule: a
+   * second link click, from anyone, is always a no-op once this has run
+   * once for a user. */
+  async bindUserToStaff(userId: string, staffId: string): Promise<void> {
+    await this.prisma.user.updateMany({ where: { id: userId, salesAttributedToId: null }, data: { salesAttributedToId: staffId } });
+  }
+
+  /** Assigns a specific abandoned cart — reuses the cart's user's existing
+   * attribution if they already have one (an already-claimed customer's
+   * cart never re-enters rotation independently), otherwise rotates a
+   * fresh assignment for the cart's city and binds the user to that same
+   * person at the same time (so their NEXT cart, or an eventual direct
+   * booking, carries the same attribution too). */
+  async assignCart(cartId: string): Promise<string | null> {
+    const cart = await this.prisma.cart.findUnique({
+      where: { id: cartId },
+      select: { assignedToId: true, userId: true, user: { select: { city: true, salesAttributedToId: true } } },
+    });
+    if (!cart || cart.assignedToId) return cart?.assignedToId ?? null;
+
+    let staffId = cart.user.salesAttributedToId;
+    if (!staffId) {
+      staffId = await this.bindUserIfUnattributed(cart.userId, cart.user.city);
+    }
+    if (!staffId) return null;
+    await this.prisma.cart.update({ where: { id: cartId }, data: { assignedToId: staffId } });
+    return staffId;
+  }
+
+  /** Redistributes everything still open and assigned to `staffId` — called
+   * when a Sales Person is paused or removed. "Still open" means not yet
+   * at a terminal outcome: a cart with no followUpOutcome yet, or a
+   * CustomerOutreach not already Converted/Not interested/Unreachable.
+   * Each item is re-rotated independently (by its own city), so a paused
+   * intern's backlog spreads across however many people are left covering
+   * each of those cities, not dumped on a single successor. */
+  async redistributeStaffBacklog(staffId: string): Promise<{ carts: number; customers: number }> {
+    const openCarts = await this.prisma.cart.findMany({
+      where: { assignedToId: staffId, followUpOutcome: null },
+      select: { id: true, userId: true, user: { select: { city: true } } },
+    });
+    let cartsMoved = 0;
+    for (const cart of openCarts) {
+      const city = cart.user.city?.trim();
+      if (!city) continue;
+      const next = await this.nextInRotation(city, 'cart');
+      if (!next) continue;
+      await this.prisma.cart.update({ where: { id: cart.id }, data: { assignedToId: next } });
+      // The user's own sticky attribution moves with the cart too — a
+      // paused intern's claimed customers really do become someone else's,
+      // unlike the normal "first touch wins forever" rule, since this is
+      // the one deliberate exception the user asked for (auto-redistribute
+      // on pause/removal).
+      await this.prisma.user.updateMany({ where: { id: cart.userId }, data: { salesAttributedToId: next } });
+      cartsMoved++;
+    }
+
+    const openCustomers = await this.prisma.customerOutreach.findMany({
+      where: { assignedToId: staffId, status: { notIn: ['Converted', 'Not interested', 'Unreachable'] } },
+      select: { id: true, userId: true, city: true },
+    });
+    let customersMoved = 0;
+    for (const row of openCustomers) {
+      const city = row.city?.trim();
+      if (!city) continue;
+      const next = await this.nextInRotation(city, 'customer');
+      if (!next) continue;
+      await this.prisma.customerOutreach.update({ where: { id: row.id }, data: { assignedToId: next } });
+      await this.prisma.user.updateMany({ where: { id: row.userId }, data: { salesAttributedToId: next } });
+      customersMoved++;
+    }
+
+    return { carts: cartsMoved, customers: customersMoved };
+  }
+
+  /** Cron entry point — same "abandoned" definition CartsService.
+   * sendAutoNudges already uses (past the hold TTL, still active), minus
+   * its nudge-specific dedup/supersede logic, since assignment is a
+   * one-time stamp rather than a repeating reminder: a cart only ever
+   * needs this once, so there's no "already assigned" window to chase the
+   * way the nudge has to chase remindedAt. */
+  async assignUnassignedAbandonedCarts(): Promise<number> {
+    const HOLD_TTL_MS = 8 * 60 * 1000;
+    const cutoff = new Date(Date.now() - HOLD_TTL_MS);
+    const carts = await this.prisma.cart.findMany({
+      where: { status: 'active', assignedToId: null, createdAt: { lt: cutoff } },
+      select: { id: true, bookingPayload: true },
+    });
+    // An organizer-initiated offline payment-link cart isn't a real
+    // self-checkout abandonment at all — the organizer is already chasing
+    // that sale directly — same exclusion CartsService.sendAutoNudges
+    // already applies to its own nudge, for the same reason.
+    const real = carts.filter((c) => !(c.bookingPayload as { isOfflineOrgBooking?: boolean } | null)?.isOfflineOrgBooking);
+    let n = 0;
+    for (const c of real) {
+      if (await this.assignCart(c.id)) n++;
+    }
+    return n;
+  }
+
+  /** Cron entry point for the general customer queue — any existing,
+   * city-having guest who isn't attributed yet (never clicked a sales
+   * link, never had a cart assigned) gets a CustomerOutreach row created
+   * and rotated into someone's queue. Skips anyone already attributed,
+   * including by a path that never touched CustomerOutreach at all (e.g. a
+   * link click) — CustomerOutreach existing is itself the "already queued"
+   * marker, checked via the relation being absent. */
+  async queueUnassignedCustomers(): Promise<number> {
+    const users = await this.prisma.user.findMany({
+      where: { salesAttributedToId: null, city: { not: '' }, customerOutreach: null, deletedAt: null },
+      select: { id: true, city: true },
+      take: 500, // one bite at a time — plenty for a periodic tick, avoids a huge single transaction on first run
+    });
+    let n = 0;
+    for (const u of users) {
+      const staffId = await this.bindUserIfUnattributed(u.id, u.city);
+      if (!staffId) continue;
+      await this.prisma.customerOutreach.create({ data: { userId: u.id, city: u.city, assignedToId: staffId } });
+      n++;
+    }
+    return n;
+  }
+}

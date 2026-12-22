@@ -1373,6 +1373,7 @@ export const PERM_MODULES = [
   'Payments & payouts', 'Financial reports', 'Invoices', 'Transactions', 'Customers', 'Organizers', 'Promoters', 'Lineups', 'Venues',
   'Verifications (KYC)', 'Reviews', 'Locations', 'Abandoned carts', 'Featured', 'Marketing campaigns', 'Content',
   'Careers', 'Reels', 'Promo codes', 'Gate check-in', 'Analytics', 'Leads', 'Support tickets', 'Push notifications',
+  'Sales calling',
 ] as const;
 export type PermKey = 'view' | 'edit' | 'approve';
 export type Perms = Record<string, Record<PermKey, boolean>>;

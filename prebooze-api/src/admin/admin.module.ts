@@ -61,6 +61,7 @@ import { AmenitiesService } from './amenities.service';
 import { CartsService } from './carts.service';
 import { PaymentsService } from './payments.service';
 import { CronService } from './cron.service';
+import { SalesAssignmentService } from './sales-assignment.service';
 import { SubTiersService } from './sub-tiers.service';
 import { EmailTemplatesAdminService } from './email-templates-admin.service';
 import { InvoicesService } from '../invoices/invoices.service';
@@ -191,6 +192,7 @@ import { redisProvider } from '../redis.provider';
     WalletService,
     HoldsService,
     CronService,
+    SalesAssignmentService,
     SettlementsService,
     AdminSupportTicketsService,
     SocialService,

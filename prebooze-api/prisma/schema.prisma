@@ -157,6 +157,23 @@ model User {
   profileRewardClaimedAt DateTime?
   profileRewardCode      String?
 
+  // Sticky, first-touch sales attribution — set exactly once, by whichever
+  // happens first: this guest clicking a Sales Person's share link, or the
+  // sales-calling round-robin picking them up as an unassigned existing
+  // customer/cart. Never overwritten after that (a later link click from a
+  // different Sales Person, or re-visiting the same link, is a no-op) —
+  // same one-time-bind convention as Referral's referrerId, just scoped to
+  // "whose customer is this for calling/reporting purposes" rather than a
+  // reward. Every booking this guest ever makes, any channel, gets stamped
+  // from this field at booking time (see Booking.salesAttributedToId),
+  // mirroring how Booking.promoterRef already works off a shared affiliate
+  // link — this is that same mechanism for sales-calling attribution.
+  // An admin/Sales Manager can still override it by hand for a genuine
+  // mis-assignment; nothing else in the system ever reassigns it.
+  salesAttributedToId String?
+  salesAttributedTo   Staff?   @relation("UserSalesAttributed", fields: [salesAttributedToId], references: [id])
+  customerOutreach    CustomerOutreach?
+
   coupons             Coupon[]
   kycSubmissions      KycSubmission[]
   bookings            Booking[]
@@ -1693,6 +1710,20 @@ model Booking {
   // promoterCommission or any pricing; it's what PromoterTeamMember payout
   // splits are computed against.
   promoterVia        String?
+
+  // Sales-calling attribution — who, if anyone, gets credit for this sale.
+  // Stamped once at booking creation from whichever source applies: the
+  // cart it recovered (Cart.assignedToId) for abandoned-cart recovery, or
+  // the booking user's own sticky User.salesAttributedToId for everything
+  // else (a sales-shared link, or a general-queue conversion). Mirrors
+  // promoterRef's affiliate-attribution mechanism exactly, just for the
+  // sales-calling program instead of the promoter program — no commission
+  // tied to it yet (reporting/performance only), but kept as its own
+  // locked-at-sale-time field rather than a live lookup so a later change
+  // to who a guest is attributed to never rewrites a past sale's credit.
+  salesAttributedToId String?
+  salesAttributedTo   Staff?  @relation("BookingSalesAttributed", fields: [salesAttributedToId], references: [id])
+
   walletCreditUsed   Int           @default(0)
   // @unique (nullable — Postgres allows many NULLs) is the hard backstop
   // against a real double-booking: the client's own post-payment call and
@@ -2064,8 +2095,103 @@ model Cart {
   // looks a cart up by this, the only place that id is durably recorded
   // outside the guest's own sessionStorage.
   phonepeMerchantOrderId String?
+
+  // Sales-calling queue — the Sales Person who owns this abandoned cart,
+  // set either by the city rotation (SalesAssignmentService) or because the
+  // cart's user already has User.salesAttributedToId set (a previously
+  // link-attributed or already-assigned customer carries straight through
+  // to every cart they abandon, never re-entering rotation). The resulting
+  // Booking gets salesAttributedToId stamped from THIS field at the moment
+  // this exact cart's hold confirms — see BookingsService's confirm path —
+  // which is why cart-recovery attribution never needs a self-reported step
+  // the way general customer-outreach conversions do.
+  assignedToId String?
+  assignedTo   Staff?    @relation(fields: [assignedToId], references: [id])
+  callLogs     CallLog[]
+
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
+}
+
+/**
+ * One row per existing/registered guest once they enter the general
+ * sales-calling queue (as opposed to the abandoned-cart queue, which lives
+ * directly on Cart) — the "Customers" menu in the design doc. Created
+ * lazily (CronService's outreach-queue tick, or the one-time launch
+ * backlog split) the first time a city-having, not-yet-attributed user
+ * needs to be queued; never created for a user who's already got
+ * User.salesAttributedToId set some other way (link click), since that
+ * already means they're spoken for.
+ */
+model CustomerOutreach {
+  id     String  @id @default(cuid())
+  userId String  @unique
+  user   User    @relation(fields: [userId], references: [id])
+  // Denormalized from User.city at queue time — a later profile edit to
+  // city doesn't retroactively move this row to a different rotation;
+  // same "don't rewrite history" reasoning as everywhere else attribution
+  // gets locked in this feature.
+  city   String?
+
+  assignedToId String?
+  assignedTo   Staff?  @relation(fields: [assignedToId], references: [id])
+
+  // New | Contacted | Interested | Converted | Not interested | Unreachable
+  // — same shape as Lead.stage, familiar to anyone who's used that Kanban.
+  status       String    @default("New")
+  callAttempts Int       @default(0)
+  lastCallAt   DateTime?
+  // Scheduled callback — same convention as Cart.nextFollowUpAt.
+  nextFollowUpAt DateTime?
+  note           String?
+
+  callLogs CallLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/**
+ * Full call-attempt history for the sales-calling program — one row per
+ * actual call, for both queues (exactly one of cartId/customerOutreachId
+ * is set). Cart.followUpOutcome/followUpNote and CustomerOutreach.status/
+ * lastCallAt/note stay as denormalized "latest call" snapshots for fast
+ * list views; this table is what answers "which call actually closed it"
+ * for the Sales Manager's reports, which a single latest-state field can't.
+ */
+model CallLog {
+  id      String @id @default(cuid())
+  staffId String
+  staff   Staff  @relation(fields: [staffId], references: [id])
+
+  cartId             String?
+  cart               Cart?             @relation(fields: [cartId], references: [id])
+  customerOutreachId String?
+  customerOutreach   CustomerOutreach? @relation(fields: [customerOutreachId], references: [id])
+
+  outcome  String // no_answer | declined | will_book | converted | ... (same vocabulary as Cart.followUpOutcome, extended)
+  note     String?
+  calledAt DateTime @default(now())
+}
+
+/**
+ * One row per (city, queueType) — the durable "who's next" pointer for the
+ * sales-calling round robin. Storing the last-assigned Staff id (not a
+ * numeric index into some ordered list) means adding/removing/pausing a
+ * Sales Person never desyncs anything: the next pick is always just
+ * "whoever comes after lastAssignedStaffId among today's active, city-
+ * covering Sales People", recomputed fresh each time rather than replayed
+ * from a position that could point past the end of a shrunk list.
+ */
+model CityRotationCursor {
+  id                  String  @id @default(cuid())
+  city                String
+  queueType           String // 'cart' | 'customer'
+  lastAssignedStaffId String?
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([city, queueType])
 }
 
 /**
@@ -2483,6 +2609,35 @@ model Staff {
   // gets assigned to work only e.g. Venue leads, enforced server-side in
   // LeadsService, not just hidden in the UI.
   leadRoleScope String[]  @default([])
+
+  // ---------- ticket-sales calling (Sales Manager / Sales Person roles) ----------
+  // Which cities this person calls customers/abandoned carts for — a Sales
+  // Person can cover more than one (e.g. hired for Nagpur today, given
+  // Hyderabad later too) — see CityRotationCursor for how rotation picks
+  // among everyone covering a given city. Empty means "doesn't do sales
+  // calling at all", not "covers everything" — unlike leadRoleScope's
+  // empty-means-unrestricted convention, since defaulting a brand new Staff
+  // row into every city's rotation by accident would silently dump real
+  // customers on someone never meant to call them.
+  salesCities String[] @default([])
+  // Pausing (rather than deleting) a Sales Person's account — flipping this
+  // off immediately redistributes their still-open backlog (see
+  // SalesAssignmentService.redistribute) and excludes them from future
+  // rotation, without losing their call history/performance record.
+  salesActive Boolean  @default(true)
+  // Manager-set targets this person's performance is tracked against —
+  // informational only for now (no pay tied to it), but the fields exist
+  // from the start so the report view always has something to compare
+  // actuals against, rather than retrofitting targets onto historical data
+  // later. Null means no target set yet.
+  callTarget       Int? // calls/day
+  conversionTarget Int? // bookings/week
+
+  assignedCarts      Cart[]
+  outreachCustomers  CustomerOutreach[]
+  attributedUsers    User[]             @relation("UserSalesAttributed")
+  attributedBookings Booking[]          @relation("BookingSalesAttributed")
+  callLogs           CallLog[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

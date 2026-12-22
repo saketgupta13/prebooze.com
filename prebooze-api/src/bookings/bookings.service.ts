@@ -25,6 +25,7 @@ import { missingProfileFields } from '../auth/profile-completeness';
 import { StaffAlertsService } from '../notifications/staff-alerts';
 import { PushService } from '../notifications/push';
 import { GuestNotificationsService } from '../notifications/guest-notifications';
+import { SalesAssignmentService } from '../admin/sales-assignment.service';
 import { MetaConversionsService } from '../meta/meta-conversions.service';
 import { LeadsService } from '../admin/leads.service';
 import { getGatewayAndMethod, calculateGatewayFee, getGatewayFeeLostOnRefund, type PaymentMethod } from '../payments/gateway-fee';
@@ -109,7 +110,25 @@ export class BookingsService {
     private orgAccess: OrgAccessService,
     private push: PushService,
     private guestNotifications: GuestNotificationsService,
+    private salesAssignment: SalesAssignmentService,
   ) {}
+
+  /** Who (if anyone) gets sales-calling credit for this booking — cart
+   * attribution wins when there's a specific cart this booking recovered
+   * (Cart.assignedToId, locked in at the moment a Sales Person's rotation
+   * claimed it), falling back to the booking user's own sticky
+   * User.salesAttributedToId for every other creation path (manual/offline
+   * bookings, or a self-checkout that never went through the abandoned-
+   * cart queue at all). Mirrors promoterRef's attribution exactly — see
+   * Booking.salesAttributedToId's own schema comment. */
+  private async resolveSalesAttribution(userId: string, holdId?: string): Promise<string | null> {
+    if (holdId) {
+      const cart = await this.prisma.cart.findUnique({ where: { holdId }, select: { assignedToId: true } });
+      if (cart?.assignedToId) return cart.assignedToId;
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { salesAttributedToId: true } });
+    return user?.salesAttributedToId ?? null;
+  }
 
   /** The guest-follows-guest half of the follow → push loop — mirrors
    * OrganizerService.notifyFollowersOfNewEvent, just keyed off a `person:
@@ -959,6 +978,7 @@ export class BookingsService {
     ];
     const tierBreakdown = Object.fromEntries(lines.map((l) => [l.tier.id, l.qty]));
     const qrToken = await this.jwt.signAsync({ bookingId: id }, { expiresIn: '30d' });
+    const salesAttributedToId = await this.resolveSalesAttribution(userId, input.holdId);
 
     // ---- atomic: guard against overselling, write booking + debit wallet + bump coupon use ----
     const booking = await this.prisma.$transaction(async (tx) => {
@@ -973,6 +993,7 @@ export class BookingsService {
       const created = await tx.booking.create({
         data: {
           id,
+          salesAttributedToId,
           userId,
           eventId: event.id,
           tierName: lines.map((l) => `${l.qty}× ${l.tier.name}`).join(', '),
@@ -1376,6 +1397,7 @@ export class BookingsService {
     ];
     const qrToken = await this.jwt.signAsync({ bookingId: id }, { expiresIn: '30d' });
     const { tierBreakdown, tierName } = this.tierBreakdownAndName(lines);
+    const salesAttributedToId = await this.resolveSalesAttribution(buyer.id);
 
     const booking = await this.prisma.$transaction(async (tx) => {
       await this.decrementInventoryForLines(tx, lines);
@@ -1384,6 +1406,7 @@ export class BookingsService {
       const created = await tx.booking.create({
         data: {
           id,
+          salesAttributedToId,
           userId: buyer.id,
           eventId: event.id,
           tierName,
@@ -1535,6 +1558,7 @@ export class BookingsService {
     ];
     const qrToken = await this.jwt.signAsync({ bookingId: id }, { expiresIn: '30d' });
     const { tierBreakdown, tierName } = this.tierBreakdownAndName(lines);
+    const salesAttributedToId = await this.resolveSalesAttribution(guest.id);
 
     const booking = await this.prisma.$transaction(async (tx) => {
       await this.decrementInventoryForLines(tx, lines);
@@ -1542,6 +1566,7 @@ export class BookingsService {
       const created = await tx.booking.create({
         data: {
           id, userId: guest.id, eventId: event.id,
+          salesAttributedToId,
           tierName,
           tierBreakdown,
           qty, subtotal, fee, total,
@@ -1841,6 +1866,12 @@ export class BookingsService {
     const qrToken = await this.jwt.signAsync({ bookingId: id }, { expiresIn: '30d' });
     const paymentMethodResult = await this.phonepe.getPaymentMethod(merchantOrderId).catch(() => null);
     const { tierBreakdown, tierName } = this.tierBreakdownAndName(lines);
+    // Not cart.holdId-resolved — this cart type is deliberately excluded
+    // from the sales-calling abandoned-cart queue (see
+    // SalesAssignmentService.assignUnassignedAbandonedCarts), so it never
+    // has assignedToId set anyway; falls straight through to the user's
+    // own sticky attribution, if any.
+    const salesAttributedToId = await this.resolveSalesAttribution(cart.userId);
 
     const booking = await this.prisma.$transaction(async (tx) => {
       await this.decrementInventoryForLines(tx, lines);
@@ -1848,6 +1879,7 @@ export class BookingsService {
       const created = await tx.booking.create({
         data: {
           id, userId: cart.userId, eventId: event.id,
+          salesAttributedToId,
           tierName,
           tierBreakdown,
           qty, subtotal, fee, total,
