@@ -452,7 +452,7 @@ export default function AdminLayout() {
         </button>
       </nav>
 
-      {moreOpen && <MoreMenu onClose={() => setMoreOpen(false)} mainNav={mainNav} contentNav={contentNav} extraNav={extraNav} />}
+      {moreOpen && <MoreMenu onClose={() => setMoreOpen(false)} mainNav={mainNav} contentNav={contentNav} salesCallingNav={salesCallingNav} extraNav={extraNav} />}
       {notifOpen && <NotificationsPanel onClose={() => setNotifOpen(false)} />}
       <ToastHost />
     </>
@@ -473,7 +473,7 @@ interface NavItem {
  * tab, grouped the same way the sidebar groups them. Takes the already
  * permission-filtered arrays from AdminLayout rather than the raw
  * constants, so this drawer can't leak a section the sidebar itself hides. */
-function MoreMenu({ onClose, mainNav, contentNav, extraNav }: { onClose: () => void; mainNav: NavItem[]; contentNav: NavItem[]; extraNav: NavItem[] }) {
+function MoreMenu({ onClose, mainNav, contentNav, salesCallingNav, extraNav }: { onClose: () => void; mainNav: NavItem[]; contentNav: NavItem[]; salesCallingNav: NavItem[]; extraNav: NavItem[] }) {
   const mainRest = mainNav.filter((n) => !MOBILE_TAB_PATHS.has(n.to));
   return (
     <Drawer onClose={onClose}>
@@ -495,6 +495,22 @@ function MoreMenu({ onClose, mainNav, contentNav, extraNav }: { onClose: () => v
         ))}
         {contentNav.length > 0 && <div className="group">Content</div>}
         {contentNav.map((n) => (
+          <NavLink
+            key={n.to}
+            to={n.to}
+            onClick={onClose}
+            className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`}
+          >
+            <n.icon size={16} />
+            <span>{n.label}</span>
+          </NavLink>
+        ))}
+        {/* Sales Person/Sales Manager's whole nav lives here on mobile —
+           deliberately excluded from mainNav/contentNav (see
+           SALES_CALLING_NAV's own comment), so without this their "More"
+           menu was completely empty (real bug, 2026-12-22). */}
+        {salesCallingNav.length > 0 && <div className="group">Sales calling</div>}
+        {salesCallingNav.map((n) => (
           <NavLink
             key={n.to}
             to={n.to}
