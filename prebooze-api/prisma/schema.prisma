@@ -2082,6 +2082,14 @@ model Cart {
   // rows from before this field existed, or a plain toggle with no detail).
   followUpOutcome String?
   followUpNote  String?
+  // Sales-calling's own merged status bucket — same New/Contacted/
+  // Interested/Converted/Not interested/Unreachable vocabulary
+  // CustomerOutreach.status already uses (Saket's "merge the status of
+  // abandoned cart and customers" ask, 2026-12-22), kept as its own field
+  // rather than repurposing followUpOutcome above — that one stays exactly
+  // as the older, separate "Abandoned carts" admin page already expects it
+  // (no_answer/declined/will_book), untouched by this newer program.
+  salesStatus String @default("New")
   // When to call this guest again — a scheduled future reminder, distinct
   // from contactedAt (when the last call actually happened). Set from the
   // same follow-up editor; e.g. after a "no_answer" outcome a staffer picks

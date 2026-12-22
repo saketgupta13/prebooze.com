@@ -2,15 +2,12 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { PrismaService } from '../prisma.service';
 import { SalesAssignmentService } from './sales-assignment.service';
 
-// Same 3-value vocabulary AbandonedCarts.tsx's existing follow-up editor
-// already uses — kept identical rather than inventing a parallel set, so a
-// cart's call history reads the same whether it was logged from the old
-// single-outcome editor or this new call-log flow.
-export const CART_CALL_OUTCOMES = ['no_answer', 'declined', 'will_book'] as const;
-// General customer queue needs a couple more — there's no cart to infer
-// intent from, so "interested"/"not_interested"/"converted"/"unreachable"
-// carry meaning the cart vocabulary doesn't need to.
-export const CUSTOMER_CALL_OUTCOMES = ['no_answer', 'interested', 'not_interested', 'will_book', 'converted', 'unreachable'] as const;
+// One shared outcome vocabulary for BOTH queues (Saket's "merge the status
+// of abandoned cart and customers" ask, 2026-12-22) — a call logged from
+// either page now lands in the exact same status bucket, same tab labels,
+// same colors. Carts previously had their own narrower 3-value set
+// (no_answer/declined/will_book); that's gone from here, replaced by this.
+export const SALES_CALL_OUTCOMES = ['no_answer', 'interested', 'not_interested', 'will_book', 'converted', 'unreachable'] as const;
 
 const OUTCOME_TO_STATUS: Record<string, string> = {
   no_answer: 'Contacted',
@@ -20,6 +17,29 @@ const OUTCOME_TO_STATUS: Record<string, string> = {
   unreachable: 'Unreachable',
   converted: 'Converted',
 };
+
+// Cart.followUpOutcome is a SEPARATE, older field the stand-alone
+// "Abandoned carts" admin page (AbandonedCarts.tsx) already reads with its
+// own fixed 3-value vocabulary (no_answer/declined/will_book) — this maps
+// the merged vocabulary down to that one so a call logged from the new
+// sales-calling queue still shows a sane outcome there too, without
+// widening (and so risking) that older, unrelated page's own type.
+const OUTCOME_TO_LEGACY_CART_OUTCOME: Record<string, string> = {
+  no_answer: 'no_answer',
+  unreachable: 'no_answer',
+  not_interested: 'declined',
+  will_book: 'will_book',
+  interested: 'will_book',
+  converted: 'will_book',
+};
+
+// Same formula as CatalogService.isEventOver / prebooze-admin's own
+// isPastEvent — kept local rather than imported since this only needs the
+// boolean, not the rest of either module's surface.
+function isEventOver(event: { date: Date; durationHrs: number; seriesEndDate: Date | null }): boolean {
+  if (event.seriesEndDate) return event.seriesEndDate.getTime() + 24 * 3600000 < Date.now();
+  return event.date.getTime() + event.durationHrs * 3600000 < Date.now();
+}
 
 /**
  * The actual queue surfaces + call-logging for the sales-calling program.
@@ -35,24 +55,30 @@ export class SalesCallingService {
     private assignment: SalesAssignmentService,
   ) {}
 
+  /** Returns every assigned cart, each tagged with eventIsLive — the
+   * actual "only live events" filter (Saket's ask, 2026-12-22) happens
+   * client-side against this flag, not here, so the Event/Organizer filter
+   * dropdowns can still offer past-event options (sorted live-first) even
+   * though the main list itself only ever shows the live ones. */
   async listCarts(staffId?: string) {
-    return this.prisma.cart.findMany({
+    const rows = await this.prisma.cart.findMany({
       where: { assignedToId: { not: null }, ...(staffId ? { assignedToId: staffId } : {}) },
       include: {
         user: { select: { name: true, phone: true, city: true } },
-        event: { select: { title: true, date: true, organizer: { select: { brandName: true } } } },
+        event: { select: { title: true, date: true, durationHrs: true, seriesEndDate: true, organizer: { select: { brandName: true } } } },
         assignedTo: { select: { id: true, name: true } },
         callLogs: { orderBy: { calledAt: 'desc' } },
       },
       orderBy: { createdAt: 'desc' },
     });
+    return rows.map((r) => ({ ...r, eventIsLive: !isEventOver(r.event) }));
   }
 
   async listCustomers(staffId?: string) {
     return this.prisma.customerOutreach.findMany({
       where: staffId ? { assignedToId: staffId } : undefined,
       include: {
-        user: { select: { name: true, phone: true, city: true } },
+        user: { select: { name: true, phone: true, city: true, gender: true } },
         assignedTo: { select: { id: true, name: true } },
         callLogs: { orderBy: { calledAt: 'desc' } },
       },
@@ -72,7 +98,7 @@ export class SalesCallingService {
   }
 
   async logCartCall(cartId: string, loggedByStaffId: string, outcome: string, note: string | undefined, nextFollowUpAt: string | undefined, callerStaffId?: string) {
-    if (!CART_CALL_OUTCOMES.includes(outcome as (typeof CART_CALL_OUTCOMES)[number])) throw new BadRequestException('Invalid outcome');
+    if (!SALES_CALL_OUTCOMES.includes(outcome as (typeof SALES_CALL_OUTCOMES)[number])) throw new BadRequestException('Invalid outcome');
     const cart = await this.prisma.cart.findUnique({ where: { id: cartId } });
     if (!cart) throw new NotFoundException('Cart not found');
     this.assertOwnsCart(cart, callerStaffId);
@@ -82,8 +108,9 @@ export class SalesCallingService {
       where: { id: cartId },
       data: {
         contactedAt: new Date(),
-        followUpOutcome: outcome,
+        followUpOutcome: OUTCOME_TO_LEGACY_CART_OUTCOME[outcome] ?? cart.followUpOutcome,
         followUpNote: note,
+        salesStatus: OUTCOME_TO_STATUS[outcome] ?? cart.salesStatus,
         nextFollowUpAt: nextFollowUpAt ? new Date(nextFollowUpAt) : null,
         reminderSentAt: null, // fresh callback (or clearing one) always resets eligibility for its own reminder
       },
@@ -91,7 +118,7 @@ export class SalesCallingService {
   }
 
   async logCustomerCall(outreachId: string, loggedByStaffId: string, outcome: string, note: string | undefined, nextFollowUpAt: string | undefined, callerStaffId?: string) {
-    if (!CUSTOMER_CALL_OUTCOMES.includes(outcome as (typeof CUSTOMER_CALL_OUTCOMES)[number])) throw new BadRequestException('Invalid outcome');
+    if (!SALES_CALL_OUTCOMES.includes(outcome as (typeof SALES_CALL_OUTCOMES)[number])) throw new BadRequestException('Invalid outcome');
     const row = await this.prisma.customerOutreach.findUnique({ where: { id: outreachId } });
     if (!row) throw new NotFoundException('Customer not found');
     this.assertOwnsCustomer(row, callerStaffId);
@@ -123,6 +150,25 @@ export class SalesCallingService {
       });
       if (recent) await this.prisma.booking.update({ where: { id: recent.id }, data: { salesAttributedToId: row.assignedToId } });
     }
+  }
+
+  /** A guest queued with no city on file (see SalesAssignmentService's
+   * NO_CITY_FALLBACK) is exactly who this call is FOR — the assigned Sales
+   * Person asks for their real city (and gender, while they're on the
+   * phone) and fills it in here. Writes straight to the real User profile,
+   * not just this row's denormalized copy, so it's the actual fix, not a
+   * local-only note. Same ownership check as logging a call — a Sales
+   * Person can only edit their own assigned customers. */
+  async updateCustomerProfile(outreachId: string, patch: { city?: string; gender?: string }, callerStaffId?: string) {
+    const row = await this.prisma.customerOutreach.findUnique({ where: { id: outreachId } });
+    if (!row) throw new NotFoundException('Customer not found');
+    this.assertOwnsCustomer(row, callerStaffId);
+
+    const city = patch.city?.trim();
+    const gender = patch.gender?.trim();
+    if (city) await this.prisma.user.update({ where: { id: row.userId }, data: { city } });
+    if (gender) await this.prisma.user.update({ where: { id: row.userId }, data: { gender } });
+    if (city) await this.prisma.customerOutreach.update({ where: { id: outreachId }, data: { city } });
   }
 
   /** Manager-only override — the one deliberate exception to "first touch

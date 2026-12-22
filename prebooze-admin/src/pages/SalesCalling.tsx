@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
-  liveSalesCalling, LiveApiError, CART_CALL_OUTCOMES, CUSTOMER_CALL_OUTCOMES,
+  liveSalesCalling, LiveApiError, SALES_CALL_OUTCOMES,
   type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
 import { Phone } from 'lucide-react';
 
-const CART_OUTCOME_LABELS: Record<string, string> = { no_answer: 'No answer', declined: 'Declined', will_book: 'Will book' };
-const CUSTOMER_OUTCOME_LABELS: Record<string, string> = {
+// One shared outcome/status vocabulary for BOTH queues (Saket's "merge the
+// status of abandoned cart and customers" ask, 2026-12-22) — a call logged
+// from either page lands in the exact same bucket, same labels, same tabs.
+const OUTCOME_LABELS: Record<string, string> = {
   no_answer: 'No answer', interested: 'Interested', not_interested: 'Not interested',
   will_book: 'Will book', converted: 'Converted', unreachable: 'Unreachable',
 };
+const STATUS_TABS = ['All', 'New', 'Contacted', 'Interested', 'Converted', 'Not interested', 'Unreachable'];
 const STATUS_COLOR: Record<string, string> = {
   New: 'tag-amber', Contacted: 'tag-amber', Interested: 'tag-green',
   Converted: 'tag-green', 'Not interested': 'tag-red', Unreachable: 'tag-red',
@@ -25,24 +28,33 @@ function formatDateTime(iso: string | null): string {
 
 /** Shared call-log form — one real call attempt, always written to
  * CallLog (full history, see Saket's "see which call it happened on" ask),
- * never just overwriting a single "latest" field silently. */
-function CallLogForm({ outcomes, labels, onSubmit, busy }: {
-  outcomes: readonly string[];
-  labels: Record<string, string>;
+ * never just overwriting a single "latest" field silently. Every field
+ * gets the same label-row treatment (even a blank one) so the inputs
+ * themselves all sit on the same baseline — the "Call back on" field used
+ * to be the only one with a label, which pushed it down out of line with
+ * the rest (real feedback, 2026-12-22). */
+function CallLogForm({ onSubmit, busy }: {
   onSubmit: (outcome: string, note: string, nextFollowUpAt: string) => void;
   busy: boolean;
 }) {
-  const [outcome, setOutcome] = useState(outcomes[0]);
+  const [outcome, setOutcome] = useState<string>(SALES_CALL_OUTCOMES[0]);
   const [note, setNote] = useState('');
   const [nextAt, setNextAt] = useState('');
+  const fieldLabel: React.CSSProperties = { fontSize: 10, display: 'block', marginBottom: 2 };
   return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
-      <select className="input" style={{ padding: '4px 6px', fontSize: 12, width: 140 }} value={outcome} onChange={(e) => setOutcome(e.target.value)}>
-        {outcomes.map((o) => <option key={o} value={o}>{labels[o]}</option>)}
-      </select>
-      <input className="input" style={{ padding: '4px 6px', fontSize: 12, flex: 1, minWidth: 120 }} placeholder="Note…" value={note} onChange={(e) => setNote(e.target.value)} />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <label className="tiny muted" style={{ fontSize: 10 }}>Call back on (optional)</label>
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 6 }}>
+      <div>
+        <label className="tiny muted" style={fieldLabel}>Outcome</label>
+        <select className="input" style={{ padding: '4px 6px', fontSize: 12, width: 140 }} value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+          {SALES_CALL_OUTCOMES.map((o) => <option key={o} value={o}>{OUTCOME_LABELS[o]}</option>)}
+        </select>
+      </div>
+      <div style={{ flex: 1, minWidth: 120 }}>
+        <label className="tiny muted" style={fieldLabel}>Note</label>
+        <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: '100%' }} placeholder="Note…" value={note} onChange={(e) => setNote(e.target.value)} />
+      </div>
+      <div>
+        <label className="tiny muted" style={fieldLabel}>Call back on (optional)</label>
         <input type="datetime-local" className="input" style={{ padding: '4px 6px', fontSize: 12, width: 190 }} value={nextAt} onChange={(e) => setNextAt(e.target.value)} />
       </div>
       <button type="button" className="btn btn-pri btn-sm" disabled={busy} onClick={() => onSubmit(outcome, note, nextAt)}>
@@ -52,42 +64,46 @@ function CallLogForm({ outcomes, labels, onSubmit, busy }: {
   );
 }
 
-// 'not_contacted' is a synthetic tab key, not a real followUpOutcome value
-// — a cart with no outcome logged yet still needs its own tab to land in.
-const CART_TABS: { key: string; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'not_contacted', label: 'Not contacted' },
-  { key: 'no_answer', label: 'No answer' },
-  { key: 'declined', label: 'Declined' },
-  { key: 'will_book', label: 'Will book' },
-];
-
 export function SalesCallingCarts() {
   const session = useLiveSession();
   const { token } = session;
-  const [rows, setRows] = useState<LiveSalesCart[]>([]);
+  const [allRows, setAllRows] = useState<LiveSalesCart[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState('all');
+  const [tab, setTab] = useState('All');
   const [eventF, setEventF] = useState('all');
   const [orgF, setOrgF] = useState('all');
 
   const load = () => {
     setLoading(true);
-    liveSalesCalling.carts().then(setRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
+    liveSalesCalling.carts().then(setAllRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
 
   const gate = useLiveGate('Sales calling — carts', session);
   if (gate) return gate;
 
-  const eventOptions = [...new Set(rows.map((r) => r.event.title))].sort();
-  const orgOptions = [...new Set(rows.map((r) => r.event.organizer?.brandName).filter((n): n is string => !!n))].sort();
+  // Only live/upcoming events in the actual queue (Saket's "show only live
+  // events data" ask, 2026-12-22, confirmed as a hard filter, not a sort) —
+  // the Event/Organizer dropdowns below still draw from allRows so a past
+  // event/org can still be picked for reference, just listed after the
+  // live ones.
+  const rows = allRows.filter((r) => r.eventIsLive);
 
-  const byTab = (r: LiveSalesCart) => (tab === 'all' ? true : tab === 'not_contacted' ? !r.followUpOutcome : r.followUpOutcome === tab);
-  let list = rows.filter(byTab);
+  const sortLiveFirst = (names: string[], isLive: (n: string) => boolean) =>
+    [...names].sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || a.localeCompare(b));
+  const eventOptions = sortLiveFirst(
+    [...new Set(allRows.map((r) => r.event.title))],
+    (name) => allRows.some((r) => r.event.title === name && r.eventIsLive),
+  );
+  const orgOptions = sortLiveFirst(
+    [...new Set(allRows.map((r) => r.event.organizer?.brandName).filter((n): n is string => !!n))],
+    (name) => allRows.some((r) => r.event.organizer?.brandName === name && r.eventIsLive),
+  );
+
+  let list = tab === 'All' ? rows : rows.filter((r) => r.salesStatus === tab);
   if (eventF !== 'all') list = list.filter((r) => r.event.title === eventF);
   if (orgF !== 'all') list = list.filter((r) => r.event.organizer?.brandName === orgF);
   if (query.trim()) {
@@ -95,12 +111,11 @@ export function SalesCallingCarts() {
     list = list.filter((r) => (r.user.name + r.user.phone + r.event.title).toLowerCase().includes(q));
   }
 
-  // Tab counts off the FULL set (not the event/org/search-narrowed list) —
-  // the tab strip is a status breakdown of everything in the queue, same
-  // "done vs left" framing as the summary row below, not of whatever
-  // filter happens to be active.
-  const tabCounts = Object.fromEntries(CART_TABS.map((t) => [t.key, rows.filter((r) => (t.key === 'all' ? true : t.key === 'not_contacted' ? !r.followUpOutcome : r.followUpOutcome === t.key)).length]));
-  const doneCount = rows.filter((r) => !!r.followUpOutcome).length;
+  // Tab counts off the full LIVE set (not the event/org/search-narrowed
+  // list) — the tab strip is a status breakdown of everything actually in
+  // the queue right now, same "done vs left" framing as the summary row.
+  const tabCounts = Object.fromEntries(STATUS_TABS.map((t) => [t, t === 'All' ? rows.length : rows.filter((r) => r.salesStatus === t).length]));
+  const doneCount = rows.filter((r) => r.salesStatus !== 'New').length;
 
   const logCall = async (id: string, outcome: string, note: string, nextAt: string) => {
     setBusyId(id);
@@ -130,12 +145,9 @@ export function SalesCallingCarts() {
       </div>
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {CART_TABS.map((t) => (
-          <button
-            key={t.key} type="button" className={`chip ${tab === t.key ? 'on' : ''}`}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label} ({tabCounts[t.key]})
+        {STATUS_TABS.map((t) => (
+          <button key={t} type="button" className={`chip ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
+            {t} ({tabCounts[t]})
           </button>
         ))}
       </div>
@@ -162,23 +174,53 @@ export function SalesCallingCarts() {
               <div className="tiny muted">{c.event.title}{c.event.organizer ? ` (${c.event.organizer.brandName})` : ''} · ₹{c.total} · {c.user.city || 'no city'}</div>
             </div>
             <div style={{ textAlign: 'right' }}>
-              {c.followUpOutcome && <Tag label={CART_OUTCOME_LABELS[c.followUpOutcome] ?? c.followUpOutcome} cls={c.followUpOutcome === 'will_book' ? 'tag-green' : c.followUpOutcome === 'declined' ? 'tag-red' : 'tag-amber'} />}
+              <Tag label={c.salesStatus} cls={STATUS_COLOR[c.salesStatus] ?? 'tag-amber'} />
               {c.nextFollowUpAt && <div className="tiny muted" style={{ marginTop: 4 }}>Callback: {formatDateTime(c.nextFollowUpAt)}</div>}
             </div>
           </div>
           {c.callLogs.length > 0 && (
             <div className="tiny muted" style={{ marginTop: 6 }}>
-              {c.callLogs.length} call{c.callLogs.length > 1 ? 's' : ''} so far — last: {CART_OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
+              {c.callLogs.length} call{c.callLogs.length > 1 ? 's' : ''} so far — last: {OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
             </div>
           )}
-          <CallLogForm outcomes={CART_CALL_OUTCOMES} labels={CART_OUTCOME_LABELS} busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
+          <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>
       ))}
     </div>
   );
 }
 
-const CUSTOMER_TABS = ['All', 'New', 'Contacted', 'Interested', 'Converted', 'Not interested', 'Unreachable'];
+const GENDER_OPTIONS = ['male', 'female', 'other'];
+
+/** City/gender quick-fix — shown inline whenever either is missing on the
+ * guest's real profile, not just a note on this row (Saket's "she will
+ * call them and update the gender and city" ask, 2026-12-22). Writes
+ * straight to User.city/gender via updateCustomerProfile. */
+function ProfileFixForm({ city, gender, onSave, busy }: {
+  city: string; gender: string; onSave: (city: string, gender: string) => void; busy: boolean;
+}) {
+  const [cityVal, setCityVal] = useState(city);
+  const [genderVal, setGenderVal] = useState(gender);
+  const fieldLabel: React.CSSProperties = { fontSize: 10, display: 'block', marginBottom: 2 };
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 6, padding: 8, background: 'rgba(255,196,0,.06)', borderRadius: 6 }}>
+      <div>
+        <label className="tiny muted" style={fieldLabel}>City (missing — ask on the call)</label>
+        <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 160 }} placeholder="e.g. Nagpur" value={cityVal} onChange={(e) => setCityVal(e.target.value)} />
+      </div>
+      <div>
+        <label className="tiny muted" style={fieldLabel}>Gender</label>
+        <select className="input" style={{ padding: '4px 6px', fontSize: 12, width: 120 }} value={genderVal} onChange={(e) => setGenderVal(e.target.value)}>
+          <option value="">—</option>
+          {GENDER_OPTIONS.map((g) => <option key={g} value={g}>{g}</option>)}
+        </select>
+      </div>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy || (!cityVal.trim() && !genderVal)} onClick={() => onSave(cityVal.trim(), genderVal)}>
+        {busy ? 'Saving…' : 'Save profile'}
+      </button>
+    </div>
+  );
+}
 
 export function SalesCallingCustomers() {
   const session = useLiveSession();
@@ -204,8 +246,9 @@ export function SalesCallingCustomers() {
     const q = query.trim().toLowerCase();
     list = list.filter((r) => (r.user.name + r.user.phone).toLowerCase().includes(q));
   }
-  const tabCounts = Object.fromEntries(CUSTOMER_TABS.map((t) => [t, t === 'All' ? rows.length : rows.filter((r) => r.status === t).length]));
+  const tabCounts = Object.fromEntries(STATUS_TABS.map((t) => [t, t === 'All' ? rows.length : rows.filter((r) => r.status === t).length]));
   const doneCount = rows.filter((r) => r.status !== 'New').length;
+  const missingProfileCount = rows.filter((r) => !r.user.city || !r.user.gender).length;
 
   const logCall = async (id: string, outcome: string, note: string, nextAt: string) => {
     setBusyId(id);
@@ -214,6 +257,18 @@ export function SalesCallingCustomers() {
       load();
     } catch (e) {
       setErr(e instanceof LiveApiError ? e.message : 'Failed to log call');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const saveProfile = async (id: string, city: string, gender: string) => {
+    setBusyId(id);
+    try {
+      await liveSalesCalling.updateCustomerProfile(id, { city: city || undefined, gender: gender || undefined });
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to save profile');
     } finally {
       setBusyId(null);
     }
@@ -232,10 +287,11 @@ export function SalesCallingCustomers() {
         <Kpi label="Total in queue" value={rows.length} />
         <Kpi label="Done (called at least once)" value={doneCount} />
         <Kpi label="Left to call" value={rows.length - doneCount} alert={rows.length - doneCount > 0} />
+        <Kpi label="Missing city/gender" value={missingProfileCount} alert={missingProfileCount > 0} />
       </div>
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {CUSTOMER_TABS.map((t) => (
+        {STATUS_TABS.map((t) => (
           <button key={t} type="button" className={`chip ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
             {t} ({tabCounts[t]})
           </button>
@@ -250,7 +306,12 @@ export function SalesCallingCustomers() {
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
               <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span></div>
-              <div className="tiny muted">{c.city || 'no city'} · {c.callAttempts} call{c.callAttempts === 1 ? '' : 's'} so far</div>
+              <div className="tiny muted">
+                {c.user.city || <span style={{ color: 'var(--red)' }}>no city</span>}
+                {' · '}
+                {c.user.gender || <span style={{ color: 'var(--red)' }}>no gender</span>}
+                {' · '}{c.callAttempts} call{c.callAttempts === 1 ? '' : 's'} so far
+              </div>
             </div>
             <div style={{ textAlign: 'right' }}>
               <Tag label={c.status} cls={STATUS_COLOR[c.status] ?? 'tag-amber'} />
@@ -259,10 +320,13 @@ export function SalesCallingCustomers() {
           </div>
           {c.callLogs.length > 0 && (
             <div className="tiny muted" style={{ marginTop: 6 }}>
-              Last call: {CUSTOMER_OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
+              Last call: {OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
             </div>
           )}
-          <CallLogForm outcomes={CUSTOMER_CALL_OUTCOMES} labels={CUSTOMER_OUTCOME_LABELS} busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
+          {(!c.user.city || !c.user.gender) && (
+            <ProfileFixForm city={c.user.city ?? ''} gender={c.user.gender ?? ''} busy={busyId === c.id} onSave={(city, gender) => saveProfile(c.id, city, gender)} />
+          )}
+          <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>
       ))}
     </div>

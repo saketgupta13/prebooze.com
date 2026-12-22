@@ -1825,21 +1825,23 @@ export const liveCarts = {
 };
 
 // ---------- Sales-calling program (Sales Person/Sales Manager queues) ----------
-export const CART_CALL_OUTCOMES = ['no_answer', 'declined', 'will_book'] as const;
-export const CUSTOMER_CALL_OUTCOMES = ['no_answer', 'interested', 'not_interested', 'will_book', 'converted', 'unreachable'] as const;
+// One shared outcome vocabulary for both sales-calling queues — see
+// sales-calling.service.ts's own SALES_CALL_OUTCOMES comment.
+export const SALES_CALL_OUTCOMES = ['no_answer', 'interested', 'not_interested', 'will_book', 'converted', 'unreachable'] as const;
 export interface LiveCallLog { id: string; staffId: string; outcome: string; note: string | null; calledAt: string; }
 export interface LiveSalesCart {
   id: string; userId: string; eventId: string; total: number; createdAt: string;
   user: { name: string; phone: string; city: string };
   event: { title: string; date: string; organizer: { brandName: string } | null };
   assignedTo: { id: string; name: string } | null;
-  contactedAt: string | null; followUpOutcome: string | null; followUpNote: string | null; nextFollowUpAt: string | null;
+  contactedAt: string | null; followUpOutcome: string | null; followUpNote: string | null; nextFollowUpAt: string | null; salesStatus: string;
+  eventIsLive: boolean;
   callLogs: LiveCallLog[];
 }
 export interface LiveSalesCustomer {
   id: string; userId: string; city: string | null; status: string; callAttempts: number;
   lastCallAt: string | null; nextFollowUpAt: string | null; note: string | null;
-  user: { name: string; phone: string; city: string };
+  user: { name: string; phone: string; city: string; gender: string };
   assignedTo: { id: string; name: string } | null;
   callLogs: LiveCallLog[];
 }
@@ -1856,6 +1858,8 @@ export const liveSalesCalling = {
   logCustomerCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/call`, { body }),
   reassignCustomer: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/reassign`, { body: { staffId } }),
+  updateCustomerProfile: (id: string, patch: { city?: string; gender?: string }) =>
+    liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/profile`, { method: 'PATCH', body: patch }),
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),
   updateStaff: (id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null }) =>
     liveFetch<LiveSalesStaff>(`/admin/sales-calling/staff/${id}`, { method: 'PATCH', body: patch }),

@@ -60,6 +60,12 @@ export class SalesCallingController {
     return this.sales.logCustomerCall(id, req.staff.staffId, body.outcome, body.note, body.nextFollowUpAt, scopeOf(req));
   }
 
+  @Patch('customers/:id/profile')
+  @RequirePermission(MODULE, 'edit')
+  updateCustomerProfile(@Param('id') id: string, @Body() body: { city?: string; gender?: string }, @Req() req: StaffReq) {
+    return this.sales.updateCustomerProfile(id, body, scopeOf(req));
+  }
+
   @Post('customers/:id/reassign')
   @RequirePermission(MODULE, 'approve')
   reassignCustomer(@Param('id') id: string, @Body('staffId') staffId: string) {

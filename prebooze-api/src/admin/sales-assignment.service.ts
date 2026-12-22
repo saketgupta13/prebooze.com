@@ -101,7 +101,9 @@ export class SalesAssignmentService {
 
     let staffId = cart.user.salesAttributedToId;
     if (!staffId) {
-      staffId = await this.bindUserIfUnattributed(cart.userId, cart.user.city);
+      // Same no-city fallback as queueUnassignedCustomers — a guest with no
+      // city on file was otherwise invisible to cart assignment too.
+      staffId = await this.bindUserIfUnattributed(cart.userId, cart.user.city?.trim() || SalesAssignmentService.NO_CITY_FALLBACK);
     }
     if (!staffId) return null;
     await this.prisma.cart.update({ where: { id: cartId }, data: { assignedToId: staffId } });
@@ -186,17 +188,30 @@ export class SalesAssignmentService {
    * including by a path that never touched CustomerOutreach at all (e.g. a
    * link click) — CustomerOutreach existing is itself the "already queued"
    * marker, checked via the relation being absent. */
+  // A guest with no city on file used to be permanently invisible to the
+  // whole rotation (bindUserIfUnattributed has nothing to key rotation off
+  // without one) — real gap caught 2026-12-22. Routed to this one fallback
+  // city for now, by Saket's explicit instruction, rather than a generic
+  // "any active intern" pool: whoever covers it calls them and fills in
+  // their real city (and gender) themselves. Revisit once more than one
+  // city has real coverage.
+  private static readonly NO_CITY_FALLBACK = 'Nagpur';
+
   async queueUnassignedCustomers(): Promise<number> {
     const users = await this.prisma.user.findMany({
-      where: { salesAttributedToId: null, city: { not: '' }, customerOutreach: null, deletedAt: null, phone: { notIn: TEST_PHONE_NUMBERS } },
+      where: { salesAttributedToId: null, customerOutreach: null, deletedAt: null, phone: { notIn: TEST_PHONE_NUMBERS } },
       select: { id: true, city: true },
       take: 500, // one bite at a time — plenty for a periodic tick, avoids a huge single transaction on first run
     });
     let n = 0;
     for (const u of users) {
-      const staffId = await this.bindUserIfUnattributed(u.id, u.city);
+      const resolvedCity = u.city?.trim() || SalesAssignmentService.NO_CITY_FALLBACK;
+      const staffId = await this.bindUserIfUnattributed(u.id, resolvedCity);
       if (!staffId) continue;
-      await this.prisma.customerOutreach.create({ data: { userId: u.id, city: u.city, assignedToId: staffId } });
+      // The REAL (possibly blank) city is what gets stored on the row —
+      // the fallback above only decides whose rotation picks them up, it's
+      // never written over the guest's actual profile data.
+      await this.prisma.customerOutreach.create({ data: { userId: u.id, city: u.city || null, assignedToId: staffId } });
       n++;
     }
     return n;
