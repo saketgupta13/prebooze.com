@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
   liveSalesCalling, liveSalesIncentive, liveMe, LiveApiError, SALES_CALL_OUTCOMES,
-  type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow, type LiveIncentiveMonth,
+  type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow, type LiveIncentiveMonth, type LiveIncentiveBooking,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
