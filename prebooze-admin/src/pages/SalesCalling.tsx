@@ -556,18 +556,71 @@ export function SalesRoster() {
  * CustomerOutreach.status, Booking.salesAttributedToId) — nothing
  * separately tracked, so it can never read differently from what the
  * queues themselves show. */
+// <input type="month"> wants/gives "YYYY-MM"; the API wants any real date
+// within that month (it only reads year+month off it) — a UTC day-1 ISO
+// string is unambiguous either way.
+function monthInputValue(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+function monthInputToIso(value: string): string {
+  const [y, m] = value.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toISOString();
+}
+
+/** Month-wise booking list for one Sales Person — expanded inline under
+ * their dashboard card (Saket's "show bookings list month wise" ask,
+ * 2026-12-22), not a separate page, since the whole point is seeing
+ * exactly which bookings make up the numbers right above it. */
+function MonthBookingsList({ staffId, month }: { staffId: string; month: string }) {
+  const [bookings, setBookings] = useState<LiveIncentiveBooking[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    setBookings(null);
+    liveSalesIncentive.bookings(staffId, monthInputToIso(month)).then(setBookings).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load bookings'));
+  }, [staffId, month]);
+
+  if (err) return <div className="tiny" style={{ color: 'var(--red)' }}>{err}</div>;
+  if (!bookings) return <div className="tiny muted">Loading bookings…</div>;
+  if (bookings.length === 0) return <div className="tiny muted">No paid bookings this month.</div>;
+
+  return (
+    <div className="tblwrap" style={{ marginTop: 6 }}>
+      <div className="thead" style={{ minWidth: 500 }}>
+        <span style={{ flex: 0.6 }}>#</span>
+        <span style={{ flex: 2 }}>Event</span>
+        <span style={{ flex: 1 }}>Date</span>
+        <span style={{ flex: 1 }}>Total</span>
+        <span style={{ flex: 1 }}>Commission</span>
+        <span style={{ flex: 1 }}>Incentive?</span>
+      </div>
+      {bookings.map((b, i) => (
+        <div key={b.id} className="trow" style={{ minWidth: 500 }}>
+          <span style={{ flex: 0.6 }} className="muted">{i + 1}</span>
+          <span style={{ flex: 2 }}>{b.event.title}</span>
+          <span style={{ flex: 1 }} className="muted">{new Date(b.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
+          <span style={{ flex: 1 }}>₹{b.total.toLocaleString('en-IN')}</span>
+          <span style={{ flex: 1 }}>₹{b.commission.toLocaleString('en-IN')}</span>
+          <span style={{ flex: 1 }}>{b.eligible ? <Tag label={`${(b.incentiveRate * 100).toFixed(1)}%`} cls="tag-green" /> : <span className="tiny muted">within target</span>}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function SalesDashboard() {
   const session = useLiveSession();
   const { token } = session;
   const [rows, setRows] = useState<LiveSalesDashboardRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
+  const [month, setMonth] = useState(monthInputValue(new Date()));
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   const load = () => {
     setLoading(true);
-    liveSalesCalling.dashboard().then(setRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
+    liveSalesCalling.dashboard(monthInputToIso(month)).then(setRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
   };
-  useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
+  useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token, month]);
 
   const gate = useLiveGate('Sales dashboard', session);
   if (gate) return gate;
@@ -579,7 +632,10 @@ export function SalesDashboard() {
   return (
     <div className="stack fade" style={{ maxWidth: 1000 }}>
       <LiveHeaderBar title="Sales dashboard" session={session} />
-      <h1 className="page-title">Sales dashboard</h1>
+      <div className="page-hd">
+        <h1 className="page-title">Sales dashboard</h1>
+        <input type="month" className="input" style={{ width: 160 }} value={month} max={monthInputValue(new Date())} onChange={(e) => setMonth(e.target.value)} />
+      </div>
       {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
 
       <div className="kpi-grid">
@@ -614,6 +670,8 @@ export function SalesDashboard() {
 
             <div className="kpi-grid">
               <Kpi label="Paid bookings this month" value={`${r.bookingsThisMonth} / ${r.incentiveMonthlyTarget}`} alert={r.bookingsThisMonth < r.incentiveMonthlyTarget} />
+              <Kpi label={`Income from first ${r.incentiveMonthlyTarget} bookings`} value={`₹${r.incomeBeforeTarget.toLocaleString('en-IN')}`} />
+              <Kpi label="Income after target" value={`₹${r.incomeAfterTarget.toLocaleString('en-IN')}`} />
               <Kpi label="Incentive earned this month" value={`₹${r.incentiveThisMonth.toLocaleString('en-IN')}`} />
             </div>
 
@@ -623,6 +681,11 @@ export function SalesDashboard() {
               <span>{assigned - contacted} left to call overall</span>
               <span>{r.bookingsAttributed} booking{r.bookingsAttributed === 1 ? '' : 's'} attributed</span>
             </div>
+
+            <button type="button" className="btn btn-ghost btn-sm" style={{ width: 'fit-content' }} onClick={() => setExpanded(expanded === r.id ? null : r.id)}>
+              {expanded === r.id ? 'Hide' : 'Show'} this month's bookings
+            </button>
+            {expanded === r.id && <MonthBookingsList staffId={r.id} month={month} />}
           </div>
         );
       })}

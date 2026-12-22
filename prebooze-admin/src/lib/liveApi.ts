@@ -1857,12 +1857,17 @@ export interface LiveSalesDashboardRow {
   assignedCarts: number; contactedCarts: number; convertedCarts: number;
   assignedCustomers: number; contactedCustomers: number; convertedCustomers: number;
   bookingsAttributed: number; revenueAttributed: number;
-  bookingsThisMonth: number; incentiveThisMonth: number;
+  bookingsThisMonth: number; incomeBeforeTarget: number; incomeAfterTarget: number; incentiveThisMonth: number;
 }
 export interface LiveIncentiveMonth {
   staffId: string; name?: string; month: string;
   qualifyingBookings: number; targetAtComputation: number; incomeBase: number; incentiveAmount: number;
   paidOut: boolean; paidUtr: string | null; paidAt: string | null;
+}
+export interface LiveIncentiveBooking {
+  id: string; createdAt: string; total: number; commission: number; mainGuest: string;
+  event: { title: string; commission: number | null };
+  eligible: boolean; incentiveRate: number;
 }
 export const liveSalesCalling = {
   carts: () => liveFetch<LiveSalesCart[]>('/admin/sales-calling/carts'),
@@ -1878,12 +1883,14 @@ export const liveSalesCalling = {
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),
   updateStaff: (id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) =>
     liveFetch<LiveSalesStaff>(`/admin/sales-calling/staff/${id}`, { method: 'PATCH', body: patch }),
-  dashboard: () => liveFetch<LiveSalesDashboardRow[]>('/admin/sales-calling/dashboard'),
+  dashboard: (month?: string) => liveFetch<LiveSalesDashboardRow[]>(`/admin/sales-calling/dashboard${month ? `?month=${encodeURIComponent(month)}` : ''}`),
 };
 export const liveSalesIncentive = {
   register: () => liveFetch<{ paid: LiveIncentiveMonth[]; currentMonth: LiveIncentiveMonth[] }>('/admin/sales-incentive/register'),
   markPaid: (staffId: string, month: string, utr: string) =>
     liveFetch<LiveIncentiveMonth>(`/admin/sales-incentive/${staffId}/pay`, { body: { month, utr } }),
+  bookings: (staffId: string, month: string) =>
+    liveFetch<LiveIncentiveBooking[]>(`/admin/sales-incentive/${staffId}/bookings?month=${encodeURIComponent(month)}`),
 };
 
 export interface LiveMonitor {

@@ -219,7 +219,7 @@ export class SalesCallingService {
    * CustomerOutreach.status, Booking.salesAttributedToId) — no separate
    * tracking table, so it can never drift from what the queue pages
    * themselves show. */
-  async managerDashboard() {
+  async managerDashboard(monthRef: Date = new Date()) {
     const staff = await this.prisma.staff.findMany({
       where: { roleName: 'Sales Person' },
       select: { id: true, name: true, email: true, salesCities: true, salesActive: true, callTarget: true, conversionTarget: true, incentiveMonthlyTarget: true },
@@ -250,7 +250,7 @@ export class SalesCallingService {
           this.prisma.booking.aggregate({ where: { salesAttributedToId: s.id, status: 'confirmed' }, _sum: { total: true } }),
         ]);
 
-        const monthIncentive = await this.incentive.computeForMonth(s.id, new Date());
+        const monthIncentive = await this.incentive.computeForMonth(s.id, monthRef);
 
         return {
           ...s,
@@ -261,6 +261,8 @@ export class SalesCallingService {
           bookingsAttributed,
           revenueAttributed: revenueAttributed._sum.total ?? 0,
           bookingsThisMonth: monthIncentive.qualifyingBookings,
+          incomeBeforeTarget: 'incomeBeforeTarget' in monthIncentive ? monthIncentive.incomeBeforeTarget : 0,
+          incomeAfterTarget: monthIncentive.incomeBase,
           incentiveThisMonth: monthIncentive.incentiveAmount,
         };
       }),

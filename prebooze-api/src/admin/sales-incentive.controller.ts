@@ -23,6 +23,12 @@ export class SalesIncentiveController {
     return this.incentive.payoutRegister();
   }
 
+  @Get(':staffId/bookings')
+  @RequirePermission(MODULE, 'approve')
+  bookingsForMonth(@Param('staffId') staffId: string, @Query('month') month?: string) {
+    return this.incentive.bookingsForMonth(staffId, month ? new Date(month) : new Date());
+  }
+
   @Post(':staffId/pay')
   @RequirePermission(MODULE, 'approve')
   markPaid(@Param('staffId') staffId: string, @Body() body: { month: string; utr: string }) {

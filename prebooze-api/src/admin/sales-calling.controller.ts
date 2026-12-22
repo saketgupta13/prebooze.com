@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { SalesCallingService } from './sales-calling.service';
 import { StaffAuthGuard } from './staff-auth.guard';
 import { PermissionGuard } from './permission.guard';
@@ -89,7 +89,7 @@ export class SalesCallingController {
 
   @Get('dashboard')
   @RequirePermission(MODULE, 'approve')
-  managerDashboard() {
-    return this.sales.managerDashboard();
+  managerDashboard(@Query('month') month?: string) {
+    return this.sales.managerDashboard(month ? new Date(month) : undefined);
   }
 }

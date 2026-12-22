@@ -51,7 +51,9 @@ export class SalesIncentiveService {
     });
 
     const target = staff.incentiveMonthlyTarget;
-    const eligible = bookings.slice(target); // bookings #1..target are just the qualifying bar
+    const withinTarget = bookings.slice(0, target); // bookings #1..target — just the qualifying bar, no incentive
+    const eligible = bookings.slice(target); // bookings #(target+1).. — these actually earn the 0.5%/1%
+    const incomeBeforeTarget = withinTarget.reduce((sum, b) => sum + b.commission, 0);
     const incomeBase = eligible.reduce((sum, b) => sum + b.commission, 0);
     const incentiveAmount = Math.round(
       eligible.reduce((sum, b) => sum + b.commission * incentiveRateFor(b.event.commission), 0),
@@ -62,12 +64,38 @@ export class SalesIncentiveService {
       month: monthStart(monthRef),
       qualifyingBookings: bookings.length,
       targetAtComputation: target,
+      incomeBeforeTarget,
       incomeBase,
       incentiveAmount,
       paidOut: false,
       paidUtr: null as string | null,
       paidAt: null as Date | null,
     };
+  }
+
+  /** Month-wise booking list for the Sales Manager dashboard — every paid,
+   * confirmed booking attributed to this staffer that month, flagged with
+   * whether it fell within the target (no incentive) or after it (the
+   * ones actually earning 0.5%/1%), so the manager can see exactly which
+   * bookings make up the numbers above rather than trusting a sum blind. */
+  async bookingsForMonth(staffId: string, monthRef: Date) {
+    const staff = await this.prisma.staff.findUnique({ where: { id: staffId }, select: { incentiveMonthlyTarget: true } });
+    if (!staff) throw new NotFoundException('Staff not found');
+
+    const bookings = await this.prisma.booking.findMany({
+      where: { salesAttributedToId: staffId, status: 'confirmed', subtotal: { gt: 0 }, createdAt: { gte: monthStart(monthRef), lt: monthEnd(monthRef) } },
+      select: {
+        id: true, createdAt: true, total: true, commission: true, mainGuest: true,
+        event: { select: { title: true, commission: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return bookings.map((b, i) => ({
+      ...b,
+      eligible: i >= staff.incentiveMonthlyTarget,
+      incentiveRate: i >= staff.incentiveMonthlyTarget ? incentiveRateFor(b.event.commission) : 0,
+    }));
   }
 
   /** Every Sales Person's current-month figures — the Sales Manager
