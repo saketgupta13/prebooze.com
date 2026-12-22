@@ -210,4 +210,54 @@ export class SalesCallingService {
     }
     return updated;
   }
+
+  /** Manager-only — per-Sales-Person performance, the actual "reports"
+   * deliverable from the original design discussion. Everything here is
+   * derived straight from existing data (CallLog, Cart.salesStatus,
+   * CustomerOutreach.status, Booking.salesAttributedToId) — no separate
+   * tracking table, so it can never drift from what the queue pages
+   * themselves show. */
+  async managerDashboard() {
+    const staff = await this.prisma.staff.findMany({
+      where: { roleName: 'Sales Person' },
+      select: { id: true, name: true, email: true, salesCities: true, salesActive: true, callTarget: true, conversionTarget: true },
+      orderBy: { name: 'asc' },
+    });
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3600000);
+
+    return Promise.all(
+      staff.map(async (s) => {
+        const [
+          callsToday, conversionsThisWeek,
+          assignedCarts, contactedCarts, convertedCarts,
+          assignedCustomers, contactedCustomers, convertedCustomers,
+          bookingsAttributed, revenueAttributed,
+        ] = await Promise.all([
+          this.prisma.callLog.count({ where: { staffId: s.id, calledAt: { gte: startOfToday } } }),
+          this.prisma.booking.count({ where: { salesAttributedToId: s.id, status: 'confirmed', createdAt: { gte: sevenDaysAgo } } }),
+          this.prisma.cart.count({ where: { assignedToId: s.id } }),
+          this.prisma.cart.count({ where: { assignedToId: s.id, salesStatus: { not: 'New' } } }),
+          this.prisma.cart.count({ where: { assignedToId: s.id, salesStatus: 'Converted' } }),
+          this.prisma.customerOutreach.count({ where: { assignedToId: s.id } }),
+          this.prisma.customerOutreach.count({ where: { assignedToId: s.id, status: { not: 'New' } } }),
+          this.prisma.customerOutreach.count({ where: { assignedToId: s.id, status: 'Converted' } }),
+          this.prisma.booking.count({ where: { salesAttributedToId: s.id, status: 'confirmed' } }),
+          this.prisma.booking.aggregate({ where: { salesAttributedToId: s.id, status: 'confirmed' }, _sum: { total: true } }),
+        ]);
+
+        return {
+          ...s,
+          callsToday,
+          conversionsThisWeek,
+          assignedCarts, contactedCarts, convertedCarts,
+          assignedCustomers, contactedCustomers, convertedCustomers,
+          bookingsAttributed,
+          revenueAttributed: revenueAttributed._sum.total ?? 0,
+        };
+      }),
+    );
+  }
 }

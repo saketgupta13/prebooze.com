@@ -106,10 +106,13 @@ const SALES_CALLING_NAV: { to: string; icon: LucideIcon; label: string; end?: bo
 // rather than folded into the queue pages, same reasoning Staff & roles is
 // already its own page rather than living inside e.g. Events.
 const SALES_ROSTER_NAV = { to: '/sales-calling/roster', icon: UserCog, label: 'Sales roster' };
+// Sales Manager only — the actual "reports" deliverable (per-person
+// performance vs. targets, conversion rate, revenue attributed).
+const SALES_DASHBOARD_NAV = { to: '/sales-calling/dashboard', icon: BarChart3, label: 'Sales dashboard' };
 
 // Every admin section, searchable by name — "jump to X" rather than
 // searching data records (that's the second half of the search results).
-const SECTION_NAV = [...MAIN_NAV, ...CONTENT_NAV, ...EXTRA_NAV, ...SALES_CALLING_NAV, SALES_ROSTER_NAV];
+const SECTION_NAV = [...MAIN_NAV, ...CONTENT_NAV, ...EXTRA_NAV, ...SALES_CALLING_NAV, SALES_ROSTER_NAV, SALES_DASHBOARD_NAV];
 
 // Which PERM_MODULES cell (see prebooze-admin's data.ts / prebooze-api's
 // staff.service.ts — identical strings on both sides) actually gates each
@@ -228,6 +231,7 @@ export default function AdminLayout() {
       }
       if (staffMeta.roleName === 'Sales Manager') {
         set.add('/sales-calling/roster');
+        set.add('/sales-calling/dashboard');
       }
     }
     return set;
@@ -237,7 +241,7 @@ export default function AdminLayout() {
   const contentNav = useMemo(() => CONTENT_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
   const extraNav = useMemo(() => EXTRA_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
   const salesCallingNav = useMemo(
-    () => [...SALES_CALLING_NAV, SALES_ROSTER_NAV].filter((n) => visibleTo.has(n.to)),
+    () => [...SALES_CALLING_NAV, SALES_ROSTER_NAV, SALES_DASHBOARD_NAV].filter((n) => visibleTo.has(n.to)),
     [visibleTo],
   );
   const mobileNav = useMemo(() => MOBILE_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);

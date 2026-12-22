@@ -1849,6 +1849,14 @@ export interface LiveSalesStaff {
   id: string; name: string; email: string; roleName: string; city: string | null;
   salesCities: string[]; salesActive: boolean; callTarget: number | null; conversionTarget: number | null;
 }
+export interface LiveSalesDashboardRow {
+  id: string; name: string; email: string; salesCities: string[]; salesActive: boolean;
+  callTarget: number | null; conversionTarget: number | null;
+  callsToday: number; conversionsThisWeek: number;
+  assignedCarts: number; contactedCarts: number; convertedCarts: number;
+  assignedCustomers: number; contactedCustomers: number; convertedCustomers: number;
+  bookingsAttributed: number; revenueAttributed: number;
+}
 export const liveSalesCalling = {
   carts: () => liveFetch<LiveSalesCart[]>('/admin/sales-calling/carts'),
   logCartCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null }) =>
@@ -1863,6 +1871,7 @@ export const liveSalesCalling = {
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),
   updateStaff: (id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null }) =>
     liveFetch<LiveSalesStaff>(`/admin/sales-calling/staff/${id}`, { method: 'PATCH', body: patch }),
+  dashboard: () => liveFetch<LiveSalesDashboardRow[]>('/admin/sales-calling/dashboard'),
 };
 
 export interface LiveMonitor {

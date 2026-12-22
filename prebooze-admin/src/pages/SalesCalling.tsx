@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
   liveSalesCalling, LiveApiError, SALES_CALL_OUTCOMES,
-  type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff,
+  type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
@@ -20,6 +20,19 @@ const STATUS_COLOR: Record<string, string> = {
   New: 'tag-amber', Contacted: 'tag-amber', Interested: 'tag-green',
   Converted: 'tag-green', 'Not interested': 'tag-red', Unreachable: 'tag-red',
 };
+
+// Quick-action links — one real friction point from live use: she was
+// manually dialing numbers off the screen. +91/spaces stripped for wa.me's
+// international-digits-only format; tel: tolerates the raw string fine.
+function CallLinks({ phone }: { phone: string }) {
+  const digits = phone.replace(/[^\d]/g, '');
+  return (
+    <span style={{ display: 'inline-flex', gap: 6, marginLeft: 6 }}>
+      <a href={`tel:${phone}`} className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="Call">📞</a>
+      <a href={`https://wa.me/${digits}`} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="WhatsApp">💬</a>
+    </span>
+  );
+}
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -64,10 +77,31 @@ function CallLogForm({ onSubmit, busy }: {
   );
 }
 
+/** Manager-only reassign control — naturally absent for a Sales Person,
+ * since /admin/sales-calling/staff requires the module's 'approve' bit
+ * they don't have (the fetch below just 403s and this never renders),
+ * rather than needing its own separate role check here. */
+function ReassignControl({ staffOptions, currentId, onReassign, busy }: {
+  staffOptions: LiveSalesStaff[]; currentId: string | null; onReassign: (staffId: string) => void; busy: boolean;
+}) {
+  if (staffOptions.length === 0) return null;
+  return (
+    <select
+      className="input chip" style={{ fontSize: 11, padding: '2px 6px', marginTop: 4 }}
+      value={currentId ?? ''} disabled={busy}
+      onChange={(e) => e.target.value && onReassign(e.target.value)}
+    >
+      <option value="" disabled>Reassign to…</option>
+      {staffOptions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.id === currentId ? ' (current)' : ''}</option>)}
+    </select>
+  );
+}
+
 export function SalesCallingCarts() {
   const session = useLiveSession();
   const { token } = session;
   const [allRows, setAllRows] = useState<LiveSalesCart[]>([]);
+  const [staffOptions, setStaffOptions] = useState<LiveSalesStaff[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -79,6 +113,7 @@ export function SalesCallingCarts() {
   const load = () => {
     setLoading(true);
     liveSalesCalling.carts().then(setAllRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
+    liveSalesCalling.staff().then((s) => setStaffOptions(s.filter((x) => x.roleName === 'Sales Person'))).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
 
@@ -110,6 +145,10 @@ export function SalesCallingCarts() {
     const q = query.trim().toLowerCase();
     list = list.filter((r) => (r.user.name + r.user.phone + r.event.title).toLowerCase().includes(q));
   }
+  // Overdue/soonest callback first, no-callback items last — the whole
+  // point of a callback reminder is to surface it, not leave it buried
+  // under whatever's merely most recently assigned.
+  list = [...list].sort((a, b) => (a.nextFollowUpAt ? new Date(a.nextFollowUpAt).getTime() : Infinity) - (b.nextFollowUpAt ? new Date(b.nextFollowUpAt).getTime() : Infinity));
 
   // Tab counts off the full LIVE set (not the event/org/search-narrowed
   // list) — the tab strip is a status breakdown of everything actually in
@@ -124,6 +163,18 @@ export function SalesCallingCarts() {
       load();
     } catch (e) {
       setErr(e instanceof LiveApiError ? e.message : 'Failed to log call');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const reassign = async (id: string, staffId: string) => {
+    setBusyId(id);
+    try {
+      await liveSalesCalling.reassignCart(id, staffId);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to reassign');
     } finally {
       setBusyId(null);
     }
@@ -170,12 +221,13 @@ export function SalesCallingCarts() {
         <div key={c.id} className="card" style={{ padding: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span></div>
+              <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span><CallLinks phone={c.user.phone} /></div>
               <div className="tiny muted">{c.event.title}{c.event.organizer ? ` (${c.event.organizer.brandName})` : ''} · ₹{c.total} · {c.user.city || 'no city'}</div>
             </div>
             <div style={{ textAlign: 'right' }}>
               <Tag label={c.salesStatus} cls={STATUS_COLOR[c.salesStatus] ?? 'tag-amber'} />
               {c.nextFollowUpAt && <div className="tiny muted" style={{ marginTop: 4 }}>Callback: {formatDateTime(c.nextFollowUpAt)}</div>}
+              <div><ReassignControl staffOptions={staffOptions} currentId={c.assignedTo?.id ?? null} busy={busyId === c.id} onReassign={(sid) => reassign(c.id, sid)} /></div>
             </div>
           </div>
           {c.callLogs.length > 0 && (
@@ -226,6 +278,7 @@ export function SalesCallingCustomers() {
   const session = useLiveSession();
   const { token } = session;
   const [rows, setRows] = useState<LiveSalesCustomer[]>([]);
+  const [staffOptions, setStaffOptions] = useState<LiveSalesStaff[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -235,6 +288,7 @@ export function SalesCallingCustomers() {
   const load = () => {
     setLoading(true);
     liveSalesCalling.customers().then(setRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
+    liveSalesCalling.staff().then((s) => setStaffOptions(s.filter((x) => x.roleName === 'Sales Person'))).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
 
@@ -246,6 +300,7 @@ export function SalesCallingCustomers() {
     const q = query.trim().toLowerCase();
     list = list.filter((r) => (r.user.name + r.user.phone).toLowerCase().includes(q));
   }
+  list = [...list].sort((a, b) => (a.nextFollowUpAt ? new Date(a.nextFollowUpAt).getTime() : Infinity) - (b.nextFollowUpAt ? new Date(b.nextFollowUpAt).getTime() : Infinity));
   const tabCounts = Object.fromEntries(STATUS_TABS.map((t) => [t, t === 'All' ? rows.length : rows.filter((r) => r.status === t).length]));
   const doneCount = rows.filter((r) => r.status !== 'New').length;
   const missingProfileCount = rows.filter((r) => !r.user.city || !r.user.gender).length;
@@ -257,6 +312,18 @@ export function SalesCallingCustomers() {
       load();
     } catch (e) {
       setErr(e instanceof LiveApiError ? e.message : 'Failed to log call');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const reassign = async (id: string, staffId: string) => {
+    setBusyId(id);
+    try {
+      await liveSalesCalling.reassignCustomer(id, staffId);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to reassign');
     } finally {
       setBusyId(null);
     }
@@ -305,7 +372,7 @@ export function SalesCallingCustomers() {
         <div key={c.id} className="card" style={{ padding: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span></div>
+              <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span><CallLinks phone={c.user.phone} /></div>
               <div className="tiny muted">
                 {c.user.city || <span style={{ color: 'var(--red)' }}>no city</span>}
                 {' · '}
@@ -316,6 +383,7 @@ export function SalesCallingCustomers() {
             <div style={{ textAlign: 'right' }}>
               <Tag label={c.status} cls={STATUS_COLOR[c.status] ?? 'tag-amber'} />
               {c.nextFollowUpAt && <div className="tiny muted" style={{ marginTop: 4 }}>Callback: {formatDateTime(c.nextFollowUpAt)}</div>}
+              <div><ReassignControl staffOptions={staffOptions} currentId={c.assignedTo?.id ?? null} busy={busyId === c.id} onReassign={(sid) => reassign(c.id, sid)} /></div>
             </div>
           </div>
           {c.callLogs.length > 0 && (
@@ -450,6 +518,81 @@ export function SalesRoster() {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Sales Manager's performance view — the actual "reports" deliverable
+ * from the original design discussion. Every number here is derived from
+ * data the queue pages already write (CallLog, Cart.salesStatus,
+ * CustomerOutreach.status, Booking.salesAttributedToId) — nothing
+ * separately tracked, so it can never read differently from what the
+ * queues themselves show. */
+export function SalesDashboard() {
+  const session = useLiveSession();
+  const { token } = session;
+  const [rows, setRows] = useState<LiveSalesDashboardRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+
+  const load = () => {
+    setLoading(true);
+    liveSalesCalling.dashboard().then(setRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
+  };
+  useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
+
+  const gate = useLiveGate('Sales dashboard', session);
+  if (gate) return gate;
+
+  const totalAssigned = rows.reduce((s, r) => s + r.assignedCarts + r.assignedCustomers, 0);
+  const totalConverted = rows.reduce((s, r) => s + r.convertedCarts + r.convertedCustomers, 0);
+  const totalRevenue = rows.reduce((s, r) => s + r.revenueAttributed, 0);
+
+  return (
+    <div className="stack fade" style={{ maxWidth: 1000 }}>
+      <LiveHeaderBar title="Sales dashboard" session={session} />
+      <h1 className="page-title">Sales dashboard</h1>
+      {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
+
+      <div className="kpi-grid">
+        <Kpi label="Total assigned (carts + customers)" value={totalAssigned} />
+        <Kpi label="Total converted" value={totalConverted} />
+        <Kpi label="Revenue attributed" value={`₹${totalRevenue.toLocaleString('en-IN')}`} />
+      </div>
+
+      {loading && <div className="tiny muted">Loading…</div>}
+      {!loading && rows.length === 0 && <div className="card muted small">No Sales Person staff yet — add one from Staff &amp; roles.</div>}
+      {rows.map((r) => {
+        const assigned = r.assignedCarts + r.assignedCustomers;
+        const contacted = r.contactedCarts + r.contactedCustomers;
+        const converted = r.convertedCarts + r.convertedCustomers;
+        const conversionPct = assigned ? Math.round((converted / assigned) * 100) : 0;
+        return (
+          <div key={r.id} className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Phone size={13} /> {r.name}
+                {!r.salesActive && <Tag label="Paused" cls="tag-red" />}
+              </div>
+              <div className="tiny muted">{r.salesCities.join(', ') || 'no cities assigned'}</div>
+            </div>
+
+            <div className="kpi-grid">
+              <Kpi label="Calls today" value={r.callTarget ? `${r.callsToday} / ${r.callTarget}` : r.callsToday} alert={!!r.callTarget && r.callsToday < r.callTarget} />
+              <Kpi label="Conversions this week" value={r.conversionTarget ? `${r.conversionsThisWeek} / ${r.conversionTarget}` : r.conversionsThisWeek} alert={!!r.conversionTarget && r.conversionsThisWeek < r.conversionTarget} />
+              <Kpi label="Conversion rate" value={`${conversionPct}%`} />
+              <Kpi label="Revenue attributed" value={`₹${r.revenueAttributed.toLocaleString('en-IN')}`} />
+            </div>
+
+            <div className="tiny muted" style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <span>Carts: {r.contactedCarts}/{r.assignedCarts} contacted, {r.convertedCarts} converted</span>
+              <span>Customers: {r.contactedCustomers}/{r.assignedCustomers} contacted, {r.convertedCustomers} converted</span>
+              <span>{assigned - contacted} left to call overall</span>
+              <span>{r.bookingsAttributed} booking{r.bookingsAttributed === 1 ? '' : 's'} attributed</span>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

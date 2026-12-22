@@ -86,4 +86,10 @@ export class SalesCallingController {
   ) {
     return this.sales.updateSalesStaff(id, body);
   }
+
+  @Get('dashboard')
+  @RequirePermission(MODULE, 'approve')
+  managerDashboard() {
+    return this.sales.managerDashboard();
+  }
 }
