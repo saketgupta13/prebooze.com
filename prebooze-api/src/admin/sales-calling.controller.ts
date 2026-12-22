@@ -1,0 +1,83 @@
+import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { SalesCallingService } from './sales-calling.service';
+import { StaffAuthGuard } from './staff-auth.guard';
+import { PermissionGuard } from './permission.guard';
+import { RequirePermission } from './permission.decorator';
+import type { StaffTokenPayload } from './staff-auth.guard';
+
+const MODULE = 'Sales calling';
+type StaffReq = { staff: StaffTokenPayload };
+
+/** 'Sales Person' is the only role actually scoped down to its own queue —
+ * everyone else with this module's view permission (Sales Manager, Owner,
+ * Manager) sees the whole program, same "undefined scope = unrestricted"
+ * convention LeadsService.scopeFor already uses. roleName comes straight
+ * off the staff JWT, no extra DB round-trip needed to know it. */
+function scopeOf(req: StaffReq): string | undefined {
+  return req.staff.roleName === 'Sales Person' ? req.staff.staffId : undefined;
+}
+
+@Controller('admin/sales-calling')
+@UseGuards(StaffAuthGuard, PermissionGuard)
+export class SalesCallingController {
+  constructor(private sales: SalesCallingService) {}
+
+  @Get('carts')
+  @RequirePermission(MODULE, 'view')
+  listCarts(@Req() req: StaffReq) {
+    return this.sales.listCarts(scopeOf(req));
+  }
+
+  @Post('carts/:id/call')
+  @RequirePermission(MODULE, 'edit')
+  logCartCall(
+    @Param('id') id: string,
+    @Body() body: { outcome: string; note?: string; nextFollowUpAt?: string },
+    @Req() req: StaffReq,
+  ) {
+    return this.sales.logCartCall(id, req.staff.staffId, body.outcome, body.note, body.nextFollowUpAt, scopeOf(req));
+  }
+
+  @Post('carts/:id/reassign')
+  @RequirePermission(MODULE, 'approve')
+  reassignCart(@Param('id') id: string, @Body('staffId') staffId: string) {
+    return this.sales.reassignCart(id, staffId);
+  }
+
+  @Get('customers')
+  @RequirePermission(MODULE, 'view')
+  listCustomers(@Req() req: StaffReq) {
+    return this.sales.listCustomers(scopeOf(req));
+  }
+
+  @Post('customers/:id/call')
+  @RequirePermission(MODULE, 'edit')
+  logCustomerCall(
+    @Param('id') id: string,
+    @Body() body: { outcome: string; note?: string; nextFollowUpAt?: string },
+    @Req() req: StaffReq,
+  ) {
+    return this.sales.logCustomerCall(id, req.staff.staffId, body.outcome, body.note, body.nextFollowUpAt, scopeOf(req));
+  }
+
+  @Post('customers/:id/reassign')
+  @RequirePermission(MODULE, 'approve')
+  reassignCustomer(@Param('id') id: string, @Body('staffId') staffId: string) {
+    return this.sales.reassignCustomer(id, staffId);
+  }
+
+  @Get('staff')
+  @RequirePermission(MODULE, 'approve')
+  listSalesStaff() {
+    return this.sales.listSalesStaff();
+  }
+
+  @Patch('staff/:id')
+  @RequirePermission(MODULE, 'approve')
+  updateSalesStaff(
+    @Param('id') id: string,
+    @Body() body: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null },
+  ) {
+    return this.sales.updateSalesStaff(id, body);
+  }
+}

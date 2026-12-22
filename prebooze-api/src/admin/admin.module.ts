@@ -31,6 +31,7 @@ import { AdminEmailTemplatesController } from './email-templates-admin.controlle
 import { AdminInvoicesController } from '../invoices/invoices-admin.controller';
 import { AdminSubscriptionsController } from './admin-subscriptions.controller';
 import { AdminLeadsController, LeadDraftController } from './leads.controller';
+import { SalesCallingController } from './sales-calling.controller';
 import { AdminSettlementsController } from './settlements.controller';
 import { AdminSupportTicketsController } from './support-tickets.controller';
 import { AppDownloadsController } from './app-downloads.controller';
@@ -62,6 +63,7 @@ import { CartsService } from './carts.service';
 import { PaymentsService } from './payments.service';
 import { CronService } from './cron.service';
 import { SalesAssignmentService } from './sales-assignment.service';
+import { SalesCallingService } from './sales-calling.service';
 import { SubTiersService } from './sub-tiers.service';
 import { EmailTemplatesAdminService } from './email-templates-admin.service';
 import { InvoicesService } from '../invoices/invoices.service';
@@ -135,6 +137,7 @@ import { redisProvider } from '../redis.provider';
     AdminInvoicesController,
     AdminSubscriptionsController,
     AdminLeadsController,
+    SalesCallingController,
     LeadDraftController,
     AdminSettlementsController,
     AdminSupportTicketsController,
@@ -193,6 +196,7 @@ import { redisProvider } from '../redis.provider';
     HoldsService,
     CronService,
     SalesAssignmentService,
+    SalesCallingService,
     SettlementsService,
     AdminSupportTicketsService,
     SocialService,
