@@ -3,6 +3,7 @@ import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
   liveSalesCalling, liveSalesIncentive, liveMe, LiveApiError, SALES_CALL_OUTCOMES,
   type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow, type LiveIncentiveMonth, type LiveIncentiveBooking,
+  type LiveReassignmentLog, type LiveSalesSettings,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
@@ -115,11 +116,14 @@ export function SalesCallingCarts() {
   const [tab, setTab] = useState('All');
   const [eventF, setEventF] = useState('all');
   const [orgF, setOrgF] = useState('all');
+  const [staleOnly, setStaleOnly] = useState(false);
+  const [myProgress, setMyProgress] = useState<LiveIncentiveMonth | null>(null);
 
   const load = () => {
     setLoading(true);
     liveSalesCalling.carts().then(setAllRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
     liveSalesCalling.staff().then((s) => setStaffOptions(s.filter((x) => x.roleName === 'Sales Person'))).catch(() => {});
+    liveSalesIncentive.myProgress().then(setMyProgress).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
   useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
@@ -148,6 +152,7 @@ export function SalesCallingCarts() {
   let list = tab === 'All' ? rows : rows.filter((r) => r.salesStatus === tab);
   if (eventF !== 'all') list = list.filter((r) => r.event.title === eventF);
   if (orgF !== 'all') list = list.filter((r) => r.event.organizer?.brandName === orgF);
+  if (staleOnly) list = list.filter((r) => r.isStale);
   if (query.trim()) {
     const q = query.trim().toLowerCase();
     list = list.filter((r) => (r.user.name + r.user.phone + r.event.title).toLowerCase().includes(q));
@@ -163,12 +168,17 @@ export function SalesCallingCarts() {
   const tabCounts = Object.fromEntries(STATUS_TABS.map((t) => [t, t === 'All' ? rows.length : rows.filter((r) => r.salesStatus === t).length]));
   const doneCount = rows.filter((r) => r.salesStatus !== 'New').length;
 
-  const logCall = async (id: string, outcome: string, note: string, nextAt: string) => {
+  const logCall = async (id: string, outcome: string, note: string, nextAt: string, force?: boolean) => {
     setBusyId(id);
     try {
-      await liveSalesCalling.logCartCall(id, { outcome, note: note.trim() || undefined, nextFollowUpAt: nextAt || null });
+      await liveSalesCalling.logCartCall(id, { outcome, note: note.trim() || undefined, nextFollowUpAt: nextAt || null, force });
       load();
     } catch (e) {
+      // Cooldown guard (SalesCallingService.assertNotTooSoon) — offer to
+      // log anyway rather than just blocking silently.
+      if (e instanceof LiveApiError && e.message.includes('Called') && !force) {
+        if (window.confirm(`${e.message}\n\nLog it anyway?`)) return logCall(id, outcome, note, nextAt, true);
+      }
       setErr(e instanceof LiveApiError ? e.message : 'Failed to log call');
     } finally {
       setBusyId(null);
@@ -196,6 +206,15 @@ export function SalesCallingCarts() {
       </div>
       {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
 
+      {myProgress && (
+        <div className="card" style={{ padding: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="tiny muted">This month:</span>
+          <Tag label={`${myProgress.qualifyingBookings} / ${myProgress.targetAtComputation} paid bookings`} cls={myProgress.qualifyingBookings >= myProgress.targetAtComputation ? 'tag-green' : 'tag-amber'} />
+          {myProgress.qualifyingBookings < myProgress.targetAtComputation && <span className="tiny muted">{myProgress.targetAtComputation - myProgress.qualifyingBookings} to go for incentive</span>}
+          {myProgress.incentiveAmount > 0 && <Tag label={`₹${myProgress.incentiveAmount.toLocaleString('en-IN')} earned so far`} cls="tag-green" />}
+        </div>
+      )}
+
       <div className="kpi-grid">
         <Kpi label="Total in queue" value={rows.length} />
         <Kpi label="Done (called at least once)" value={doneCount} />
@@ -208,6 +227,9 @@ export function SalesCallingCarts() {
             {t} ({tabCounts[t]})
           </button>
         ))}
+        <button type="button" className={`chip ${staleOnly ? 'on' : ''}`} onClick={() => setStaleOnly((v) => !v)}>
+          Stale ({rows.filter((r) => r.isStale).length})
+        </button>
       </div>
 
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -233,6 +255,7 @@ export function SalesCallingCarts() {
             </div>
             <div style={{ textAlign: 'right' }}>
               <Tag label={c.salesStatus} cls={STATUS_COLOR[c.salesStatus] ?? 'tag-amber'} />
+              {c.isStale && <Tag label="Stale" cls="tag-red" />}
               {c.nextFollowUpAt && <div className="tiny muted" style={{ marginTop: 4 }}>Callback: {formatDateTime(c.nextFollowUpAt)}</div>}
               <div><ReassignControl staffOptions={staffOptions} currentId={c.assignedTo?.id ?? null} busy={busyId === c.id} onReassign={(sid) => reassign(c.id, sid)} /></div>
             </div>
@@ -292,11 +315,14 @@ export function SalesCallingCustomers() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('All');
+  const [staleOnly, setStaleOnly] = useState(false);
+  const [myProgress, setMyProgress] = useState<LiveIncentiveMonth | null>(null);
 
   const load = () => {
     setLoading(true);
     liveSalesCalling.customers().then(setRows).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
     liveSalesCalling.staff().then((s) => setStaffOptions(s.filter((x) => x.roleName === 'Sales Person'))).catch(() => {});
+    liveSalesIncentive.myProgress().then(setMyProgress).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
   useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
@@ -305,6 +331,7 @@ export function SalesCallingCustomers() {
   if (gate) return gate;
 
   let list = tab === 'All' ? rows : rows.filter((r) => r.status === tab);
+  if (staleOnly) list = list.filter((r) => r.isStale);
   if (query.trim()) {
     const q = query.trim().toLowerCase();
     list = list.filter((r) => (r.user.name + r.user.phone).toLowerCase().includes(q));
@@ -314,12 +341,15 @@ export function SalesCallingCustomers() {
   const doneCount = rows.filter((r) => r.status !== 'New').length;
   const missingProfileCount = rows.filter((r) => !r.user.city || !r.user.gender).length;
 
-  const logCall = async (id: string, outcome: string, note: string, nextAt: string) => {
+  const logCall = async (id: string, outcome: string, note: string, nextAt: string, force?: boolean) => {
     setBusyId(id);
     try {
-      await liveSalesCalling.logCustomerCall(id, { outcome, note: note.trim() || undefined, nextFollowUpAt: nextAt || null });
+      await liveSalesCalling.logCustomerCall(id, { outcome, note: note.trim() || undefined, nextFollowUpAt: nextAt || null, force });
       load();
     } catch (e) {
+      if (e instanceof LiveApiError && e.message.includes('Called') && !force) {
+        if (window.confirm(`${e.message}\n\nLog it anyway?`)) return logCall(id, outcome, note, nextAt, true);
+      }
       setErr(e instanceof LiveApiError ? e.message : 'Failed to log call');
     } finally {
       setBusyId(null);
@@ -359,6 +389,15 @@ export function SalesCallingCustomers() {
       </div>
       {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
 
+      {myProgress && (
+        <div className="card" style={{ padding: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="tiny muted">This month:</span>
+          <Tag label={`${myProgress.qualifyingBookings} / ${myProgress.targetAtComputation} paid bookings`} cls={myProgress.qualifyingBookings >= myProgress.targetAtComputation ? 'tag-green' : 'tag-amber'} />
+          {myProgress.qualifyingBookings < myProgress.targetAtComputation && <span className="tiny muted">{myProgress.targetAtComputation - myProgress.qualifyingBookings} to go for incentive</span>}
+          {myProgress.incentiveAmount > 0 && <Tag label={`₹${myProgress.incentiveAmount.toLocaleString('en-IN')} earned so far`} cls="tag-green" />}
+        </div>
+      )}
+
       <div className="kpi-grid">
         <Kpi label="Total in queue" value={rows.length} />
         <Kpi label="Done (called at least once)" value={doneCount} />
@@ -372,6 +411,9 @@ export function SalesCallingCustomers() {
             {t} ({tabCounts[t]})
           </button>
         ))}
+        <button type="button" className={`chip ${staleOnly ? 'on' : ''}`} onClick={() => setStaleOnly((v) => !v)}>
+          Stale ({rows.filter((r) => r.isStale).length})
+        </button>
       </div>
 
       <SearchBox value={query} onChange={setQuery} placeholder="Search name, phone…" />
@@ -391,6 +433,7 @@ export function SalesCallingCustomers() {
             </div>
             <div style={{ textAlign: 'right' }}>
               <Tag label={c.status} cls={STATUS_COLOR[c.status] ?? 'tag-amber'} />
+              {c.isStale && <Tag label="Stale" cls="tag-red" />}
               {c.nextFollowUpAt && <div className="tiny muted" style={{ marginTop: 4 }}>Callback: {formatDateTime(c.nextFollowUpAt)}</div>}
               <div><ReassignControl staffOptions={staffOptions} currentId={c.assignedTo?.id ?? null} busy={busyId === c.id} onReassign={(sid) => reassign(c.id, sid)} /></div>
             </div>
@@ -417,6 +460,8 @@ export function SalesRoster() {
   const session = useLiveSession();
   const { token } = session;
   const [staff, setStaff] = useState<LiveSalesStaff[]>([]);
+  const [settings, setSettings] = useState<LiveSalesSettings | null>(null);
+  const [reassignLog, setReassignLog] = useState<LiveReassignmentLog[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -425,8 +470,19 @@ export function SalesRoster() {
   const load = () => {
     setLoading(true);
     liveSalesCalling.staff().then(setStaff).catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load')).finally(() => setLoading(false));
+    liveSalesCalling.getSettings().then(setSettings).catch(() => {});
+    liveSalesCalling.reassignmentLog().then(setReassignLog).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
+
+  const saveSettings = async (patch: Partial<LiveSalesSettings>) => {
+    try {
+      const updated = await liveSalesCalling.updateSettings(patch);
+      setSettings(updated);
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to save settings');
+    }
+  };
 
   const gate = useLiveGate('Sales roster', session);
   if (gate) return gate;
@@ -544,6 +600,45 @@ export function SalesRoster() {
               <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 120 }} inputMode="numeric" defaultValue={s.incentiveMonthlyTarget} onBlur={(e) => setIncentiveTarget(s, e.target.value)} />
             </div>
           )}
+        </div>
+      ))}
+
+      {settings && (
+        <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="display" style={{ fontWeight: 700 }}>Program settings</div>
+          <div className="field">
+            <label className="tiny muted">No-city fallback (where an unassigned guest with no city on file goes)</label>
+            <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 160 }} defaultValue={settings.salesNoCityFallbackCity} onBlur={(e) => e.target.value.trim() && saveSettings({ salesNoCityFallbackCity: e.target.value.trim() })} />
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <div className="field">
+              <label className="tiny muted">Low incentive rate (%)</label>
+              <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 90 }} inputMode="decimal" defaultValue={settings.salesIncentiveLowRate * 100} onBlur={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) saveSettings({ salesIncentiveLowRate: n / 100 }); }} />
+            </div>
+            <div className="field">
+              <label className="tiny muted">High incentive rate (%)</label>
+              <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 90 }} inputMode="decimal" defaultValue={settings.salesIncentiveHighRate * 100} onBlur={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) saveSettings({ salesIncentiveHighRate: n / 100 }); }} />
+            </div>
+            <div className="field">
+              <label className="tiny muted">High-rate bracket: commission % from</label>
+              <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 70 }} inputMode="numeric" defaultValue={settings.salesIncentiveBracketLow} onBlur={(e) => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n)) saveSettings({ salesIncentiveBracketLow: n }); }} />
+            </div>
+            <div className="field">
+              <label className="tiny muted">to</label>
+              <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 70 }} inputMode="numeric" defaultValue={settings.salesIncentiveBracketHigh} onBlur={(e) => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n)) saveSettings({ salesIncentiveBracketHigh: n }); }} />
+            </div>
+          </div>
+          <div className="tiny muted">Example: with the defaults, an event charging 6-10% commission earns the Sales Person 1% of that commission past target; everything else earns 0.5%.</div>
+        </div>
+      )}
+
+      <div className="display" style={{ fontWeight: 700, marginTop: 10 }}>Recent reassignments</div>
+      {reassignLog.length === 0 && <div className="card muted small">No reassignments logged yet.</div>}
+      {reassignLog.slice(0, 20).map((l) => (
+        <div key={l.id} className="card" style={{ padding: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Tag label={l.targetType} cls="tag-amber" />
+          <span className="tiny">{l.fromStaffName} → {l.toStaffName}</span>
+          <span className="tiny muted">by {l.reassignedByName} · {formatDateTime(l.createdAt)}</span>
         </div>
       ))}
     </div>
@@ -730,6 +825,23 @@ export function SalesIncentiveRegister() {
   const gate = useLiveGate('Sales incentive register', session);
   if (gate) return gate;
 
+  // Client-side only — Finance wants this in Excel/Tally for real payroll
+  // processing, not just viewable in the admin panel (Saket's ask,
+  // 2026-12-22). No backend endpoint needed, the data's already fetched.
+  const exportCsv = () => {
+    const rows = [...currentMonth.map((r) => ({ ...r, status: 'unpaid' })), ...paid.map((r) => ({ ...r, status: 'paid' }))];
+    const header = ['Name', 'Month', 'Qualifying bookings', 'Target', 'Income base', 'Incentive amount', 'Status', 'UTR'];
+    const lines = [header, ...rows.map((r) => [r.name ?? '', monthLabel(r.month), r.qualifyingBookings, r.targetAtComputation, r.incomeBase, r.incentiveAmount, r.status, r.paidUtr ?? ''])];
+    const csv = lines.map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sales-incentives-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const pay = async (staffId: string) => {
     const utr = (utrInputs[staffId] ?? '').trim();
     if (!utr) { setErr('Enter the UTR/payment reference before marking paid'); return; }
@@ -747,7 +859,10 @@ export function SalesIncentiveRegister() {
   return (
     <div className="stack fade" style={{ maxWidth: 900 }}>
       <LiveHeaderBar title="Sales incentive payouts" session={session} />
-      <h1 className="page-title">Sales incentive payouts</h1>
+      <div className="page-hd">
+        <h1 className="page-title">Sales incentive payouts</h1>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={exportCsv}>Export CSV</button>
+      </div>
       {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
       {loading && <div className="tiny muted">Loading…</div>}
 

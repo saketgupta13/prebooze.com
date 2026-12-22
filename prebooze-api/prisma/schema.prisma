@@ -1335,6 +1335,17 @@ model PlatformSettings {
   tcsEnabled Boolean @default(false)
   tcsPct     Float   @default(0.5)
 
+  // Sales-calling program config — were hardcoded constants with no admin
+  // control (SalesAssignmentService.NO_CITY_FALLBACK, sales-incentive.
+  // service.ts's incentiveRateFor), same "give it something real to hold"
+  // move as everywhere else in this model. salesIncentiveLowRate/
+  // salesIncentiveHighRate are fractions (0.005 = 0.5%), not percentages.
+  salesNoCityFallbackCity String @default("Nagpur")
+  salesIncentiveLowRate   Float  @default(0.005)
+  salesIncentiveHighRate  Float  @default(0.01)
+  salesIncentiveBracketLow  Int  @default(6)
+  salesIncentiveBracketHigh Int  @default(10)
+
   updatedAt DateTime @updatedAt
 }
 
@@ -2197,6 +2208,24 @@ model CallLog {
   outcome  String // no_answer | declined | will_book | converted | ... (same vocabulary as Cart.followUpOutcome, extended)
   note     String?
   calledAt DateTime @default(now())
+}
+
+/**
+ * Every manual reassign, ever — real-money credit moves between people the
+ * moment a cart/customer's assignedToId changes by hand, so unlike the
+ * automated rotation (which is self-evident from CityRotationCursor) this
+ * needs its own trail: who moved it, from whom, to whom, when. Nothing
+ * here is enforced against — it's purely the audit record a dispute
+ * ("I did the work, why did they get the booking") gets resolved against.
+ */
+model SalesReassignmentLog {
+  id             String   @id @default(cuid())
+  targetType     String // 'cart' | 'customer'
+  targetId       String
+  fromStaffId    String?
+  toStaffId      String
+  reassignedById String
+  createdAt      DateTime @default(now())
 }
 
 /**

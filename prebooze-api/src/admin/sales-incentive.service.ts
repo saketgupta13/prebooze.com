@@ -1,12 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 
-// Prebooze charges 6-10% commission on an event → incentive rate is 1%;
-// everything else (0%, 1-5%, or over 10%) → 0.5% — Saket's explicit
-// simplification of the original two-bracket rule, 2026-12-22.
-function incentiveRateFor(eventCommissionPct: number | null): number {
+// Was a hardcoded 6-10%→1%/else→0.5% constant — now real Settings fields
+// (PlatformSettings.salesIncentive{Low,High}Rate/salesIncentiveBracket{Low,High})
+// so the rate/bracket can change without a code deploy. Defaults match the
+// original agreed rule (Saket, 2026-12-22) exactly.
+interface IncentiveRateConfig { lowRate: number; highRate: number; bracketLow: number; bracketHigh: number }
+function incentiveRateFor(eventCommissionPct: number | null, cfg: IncentiveRateConfig): number {
   const pct = eventCommissionPct ?? 0;
-  return pct >= 6 && pct <= 10 ? 0.01 : 0.005;
+  return pct >= cfg.bracketLow && pct <= cfg.bracketHigh ? cfg.highRate : cfg.lowRate;
 }
 
 function monthStart(d: Date): Date {
@@ -31,6 +33,16 @@ function monthEnd(d: Date): Date {
 export class SalesIncentiveService {
   constructor(private prisma: PrismaService) {}
 
+  private async rateConfig(): Promise<IncentiveRateConfig> {
+    const s = await this.prisma.platformSettings.findUnique({ where: { id: 'main' } });
+    return {
+      lowRate: s?.salesIncentiveLowRate ?? 0.005,
+      highRate: s?.salesIncentiveHighRate ?? 0.01,
+      bracketLow: s?.salesIncentiveBracketLow ?? 6,
+      bracketHigh: s?.salesIncentiveBracketHigh ?? 10,
+    };
+  }
+
   /** The actual figures for one (staffId, month) — month as any Date
    * within that calendar month, UTC. */
   async computeForMonth(staffId: string, monthRef: Date) {
@@ -39,6 +51,7 @@ export class SalesIncentiveService {
 
     const staff = await this.prisma.staff.findUnique({ where: { id: staffId }, select: { incentiveMonthlyTarget: true } });
     if (!staff) throw new NotFoundException('Staff not found');
+    const cfg = await this.rateConfig();
 
     // Paid bookings only — a free guest-list entry (subtotal 0) never
     // counts toward the target or the income base (Saket's explicit call,
@@ -56,7 +69,7 @@ export class SalesIncentiveService {
     const incomeBeforeTarget = withinTarget.reduce((sum, b) => sum + b.commission, 0);
     const incomeBase = eligible.reduce((sum, b) => sum + b.commission, 0);
     const incentiveAmount = Math.round(
-      eligible.reduce((sum, b) => sum + b.commission * incentiveRateFor(b.event.commission), 0),
+      eligible.reduce((sum, b) => sum + b.commission * incentiveRateFor(b.event.commission, cfg), 0),
     );
 
     return {
@@ -81,6 +94,7 @@ export class SalesIncentiveService {
   async bookingsForMonth(staffId: string, monthRef: Date) {
     const staff = await this.prisma.staff.findUnique({ where: { id: staffId }, select: { incentiveMonthlyTarget: true } });
     if (!staff) throw new NotFoundException('Staff not found');
+    const cfg = await this.rateConfig();
 
     const bookings = await this.prisma.booking.findMany({
       where: { salesAttributedToId: staffId, status: 'confirmed', subtotal: { gt: 0 }, createdAt: { gte: monthStart(monthRef), lt: monthEnd(monthRef) } },
@@ -94,8 +108,16 @@ export class SalesIncentiveService {
     return bookings.map((b, i) => ({
       ...b,
       eligible: i >= staff.incentiveMonthlyTarget,
-      incentiveRate: i >= staff.incentiveMonthlyTarget ? incentiveRateFor(b.event.commission) : 0,
+      incentiveRate: i >= staff.incentiveMonthlyTarget ? incentiveRateFor(b.event.commission, cfg) : 0,
     }));
+  }
+
+  /** The signed-in Sales Person's own self-view — "38/50 this month, 12 to
+   * go" (Saket's self-progress-nudge ask, 2026-12-22). Same figures the
+   * manager dashboard shows for this person, just reachable without the
+   * module's 'approve' bit a Sales Person doesn't have. */
+  async myProgress(staffId: string) {
+    return this.computeForMonth(staffId, new Date());
   }
 
   /** Every Sales Person's current-month figures — the Sales Manager

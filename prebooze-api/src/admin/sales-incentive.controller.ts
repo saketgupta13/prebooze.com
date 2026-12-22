@@ -1,15 +1,23 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { SalesIncentiveService } from './sales-incentive.service';
 import { StaffAuthGuard } from './staff-auth.guard';
 import { PermissionGuard } from './permission.guard';
 import { RequirePermission } from './permission.decorator';
+import type { StaffTokenPayload } from './staff-auth.guard';
 
 const MODULE = 'Sales calling';
+type StaffReq = { staff: StaffTokenPayload };
 
 @Controller('admin/sales-incentive')
 @UseGuards(StaffAuthGuard, PermissionGuard)
 export class SalesIncentiveController {
   constructor(private incentive: SalesIncentiveService) {}
+
+  @Get('me')
+  @RequirePermission(MODULE, 'edit')
+  myProgress(@Req() req: StaffReq) {
+    return this.incentive.myProgress(req.staff.staffId);
+  }
 
   @Get('month')
   @RequirePermission(MODULE, 'approve')

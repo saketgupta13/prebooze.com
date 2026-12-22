@@ -32,16 +32,16 @@ export class SalesCallingController {
   @RequirePermission(MODULE, 'edit')
   logCartCall(
     @Param('id') id: string,
-    @Body() body: { outcome: string; note?: string; nextFollowUpAt?: string },
+    @Body() body: { outcome: string; note?: string; nextFollowUpAt?: string; force?: boolean },
     @Req() req: StaffReq,
   ) {
-    return this.sales.logCartCall(id, req.staff.staffId, body.outcome, body.note, body.nextFollowUpAt, scopeOf(req));
+    return this.sales.logCartCall(id, req.staff.staffId, body.outcome, body.note, body.nextFollowUpAt, scopeOf(req), body.force);
   }
 
   @Post('carts/:id/reassign')
   @RequirePermission(MODULE, 'approve')
-  reassignCart(@Param('id') id: string, @Body('staffId') staffId: string) {
-    return this.sales.reassignCart(id, staffId);
+  reassignCart(@Param('id') id: string, @Body('staffId') staffId: string, @Req() req: StaffReq) {
+    return this.sales.reassignCart(id, staffId, req.staff.staffId);
   }
 
   @Get('customers')
@@ -54,10 +54,10 @@ export class SalesCallingController {
   @RequirePermission(MODULE, 'edit')
   logCustomerCall(
     @Param('id') id: string,
-    @Body() body: { outcome: string; note?: string; nextFollowUpAt?: string },
+    @Body() body: { outcome: string; note?: string; nextFollowUpAt?: string; force?: boolean },
     @Req() req: StaffReq,
   ) {
-    return this.sales.logCustomerCall(id, req.staff.staffId, body.outcome, body.note, body.nextFollowUpAt, scopeOf(req));
+    return this.sales.logCustomerCall(id, req.staff.staffId, body.outcome, body.note, body.nextFollowUpAt, scopeOf(req), body.force);
   }
 
   @Patch('customers/:id/profile')
@@ -68,8 +68,14 @@ export class SalesCallingController {
 
   @Post('customers/:id/reassign')
   @RequirePermission(MODULE, 'approve')
-  reassignCustomer(@Param('id') id: string, @Body('staffId') staffId: string) {
-    return this.sales.reassignCustomer(id, staffId);
+  reassignCustomer(@Param('id') id: string, @Body('staffId') staffId: string, @Req() req: StaffReq) {
+    return this.sales.reassignCustomer(id, staffId, req.staff.staffId);
+  }
+
+  @Get('reassignment-log')
+  @RequirePermission(MODULE, 'approve')
+  reassignmentLog() {
+    return this.sales.reassignmentLog();
   }
 
   @Get('staff')
@@ -85,6 +91,18 @@ export class SalesCallingController {
     @Body() body: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number },
   ) {
     return this.sales.updateSalesStaff(id, body);
+  }
+
+  @Get('settings')
+  @RequirePermission(MODULE, 'approve')
+  getSettings() {
+    return this.sales.getSettings();
+  }
+
+  @Patch('settings')
+  @RequirePermission(MODULE, 'approve')
+  updateSettings(@Body() body: { salesNoCityFallbackCity?: string; salesIncentiveLowRate?: number; salesIncentiveHighRate?: number; salesIncentiveBracketLow?: number; salesIncentiveBracketHigh?: number }) {
+    return this.sales.updateSettings(body);
   }
 
   @Get('dashboard')

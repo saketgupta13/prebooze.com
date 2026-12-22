@@ -1836,6 +1836,7 @@ export interface LiveSalesCart {
   assignedTo: { id: string; name: string } | null;
   contactedAt: string | null; followUpOutcome: string | null; followUpNote: string | null; nextFollowUpAt: string | null; salesStatus: string;
   eventIsLive: boolean;
+  isStale: boolean;
   callLogs: LiveCallLog[];
 }
 export interface LiveSalesCustomer {
@@ -1843,7 +1844,18 @@ export interface LiveSalesCustomer {
   lastCallAt: string | null; nextFollowUpAt: string | null; note: string | null;
   user: { name: string; phone: string; city: string; gender: string };
   assignedTo: { id: string; name: string } | null;
+  isStale: boolean;
   callLogs: LiveCallLog[];
+}
+export interface LiveReassignmentLog {
+  id: string; targetType: string; targetId: string; createdAt: string;
+  fromStaffId: string | null; toStaffId: string; reassignedById: string;
+  fromStaffName: string; toStaffName: string; reassignedByName: string;
+}
+export interface LiveSalesSettings {
+  salesNoCityFallbackCity: string;
+  salesIncentiveLowRate: number; salesIncentiveHighRate: number;
+  salesIncentiveBracketLow: number; salesIncentiveBracketHigh: number;
 }
 export interface LiveSalesStaff {
   id: string; name: string; email: string; roleName: string; city: string | null;
@@ -1871,11 +1883,11 @@ export interface LiveIncentiveBooking {
 }
 export const liveSalesCalling = {
   carts: () => liveFetch<LiveSalesCart[]>('/admin/sales-calling/carts'),
-  logCartCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null }) =>
+  logCartCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null; force?: boolean }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/call`, { body }),
   reassignCart: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/reassign`, { body: { staffId } }),
   customers: () => liveFetch<LiveSalesCustomer[]>('/admin/sales-calling/customers'),
-  logCustomerCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null }) =>
+  logCustomerCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null; force?: boolean }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/call`, { body }),
   reassignCustomer: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/reassign`, { body: { staffId } }),
   updateCustomerProfile: (id: string, patch: { city?: string; gender?: string }) =>
@@ -1884,6 +1896,9 @@ export const liveSalesCalling = {
   updateStaff: (id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) =>
     liveFetch<LiveSalesStaff>(`/admin/sales-calling/staff/${id}`, { method: 'PATCH', body: patch }),
   dashboard: (month?: string) => liveFetch<LiveSalesDashboardRow[]>(`/admin/sales-calling/dashboard${month ? `?month=${encodeURIComponent(month)}` : ''}`),
+  reassignmentLog: () => liveFetch<LiveReassignmentLog[]>('/admin/sales-calling/reassignment-log'),
+  getSettings: () => liveFetch<LiveSalesSettings>('/admin/sales-calling/settings'),
+  updateSettings: (patch: Partial<LiveSalesSettings>) => liveFetch<LiveSalesSettings>('/admin/sales-calling/settings', { method: 'PATCH', body: patch }),
 };
 export const liveSalesIncentive = {
   register: () => liveFetch<{ paid: LiveIncentiveMonth[]; currentMonth: LiveIncentiveMonth[] }>('/admin/sales-incentive/register'),
@@ -1891,6 +1906,7 @@ export const liveSalesIncentive = {
     liveFetch<LiveIncentiveMonth>(`/admin/sales-incentive/${staffId}/pay`, { body: { month, utr } }),
   bookings: (staffId: string, month: string) =>
     liveFetch<LiveIncentiveBooking[]>(`/admin/sales-incentive/${staffId}/bookings?month=${encodeURIComponent(month)}`),
+  myProgress: () => liveFetch<LiveIncentiveMonth>('/admin/sales-incentive/me'),
 };
 
 export interface LiveMonitor {

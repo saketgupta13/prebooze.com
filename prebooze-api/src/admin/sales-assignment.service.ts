@@ -106,7 +106,7 @@ export class SalesAssignmentService {
     if (!staffId) {
       // Same no-city fallback as queueUnassignedCustomers — a guest with no
       // city on file was otherwise invisible to cart assignment too.
-      staffId = await this.bindUserIfUnattributed(cart.userId, cart.user.city?.trim() || SalesAssignmentService.NO_CITY_FALLBACK);
+      staffId = await this.bindUserIfUnattributed(cart.userId, cart.user.city?.trim() || (await this.noCityFallbackCity()));
     }
     if (!staffId) return null;
     await this.prisma.cart.update({ where: { id: cartId }, data: { assignedToId: staffId } });
@@ -194,11 +194,13 @@ export class SalesAssignmentService {
   // A guest with no city on file used to be permanently invisible to the
   // whole rotation (bindUserIfUnattributed has nothing to key rotation off
   // without one) — real gap caught 2026-12-22. Routed to this one fallback
-  // city for now, by Saket's explicit instruction, rather than a generic
-  // "any active intern" pool: whoever covers it calls them and fills in
-  // their real city (and gender) themselves. Revisit once more than one
-  // city has real coverage.
-  private static readonly NO_CITY_FALLBACK = 'Nagpur';
+  // city, now a real Settings field (PlatformSettings.salesNoCityFallbackCity,
+  // default "Nagpur") rather than hardcoded, since Saket will want to point
+  // it elsewhere once more than one city has real coverage.
+  private async noCityFallbackCity(): Promise<string> {
+    const settings = await this.prisma.platformSettings.findUnique({ where: { id: 'main' } });
+    return settings?.salesNoCityFallbackCity ?? 'Nagpur';
+  }
 
   async queueUnassignedCustomers(): Promise<number> {
     const users = await this.prisma.user.findMany({
@@ -206,9 +208,10 @@ export class SalesAssignmentService {
       select: { id: true, city: true },
       take: 500, // one bite at a time — plenty for a periodic tick, avoids a huge single transaction on first run
     });
+    const fallback = await this.noCityFallbackCity();
     let n = 0;
     for (const u of users) {
-      const resolvedCity = u.city?.trim() || SalesAssignmentService.NO_CITY_FALLBACK;
+      const resolvedCity = u.city?.trim() || fallback;
       const staffId = await this.bindUserIfUnattributed(u.id, resolvedCity);
       if (!staffId) continue;
       // The REAL (possibly blank) city is what gets stored on the row —

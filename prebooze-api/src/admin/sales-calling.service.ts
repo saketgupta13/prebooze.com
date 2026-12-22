@@ -62,6 +62,14 @@ export class SalesCallingService {
    * client-side against this flag, not here, so the Event/Organizer filter
    * dropdowns can still offer past-event options (sorted live-first) even
    * though the main list itself only ever shows the live ones. */
+  // A queue item sitting untouched this long, with no terminal outcome
+  // yet, is stale — flagged (not auto-archived/deleted) so the manager can
+  // see what's actually piling up without permanently losing it (Saket's
+  // "worth a staleness indicator" ask, 2026-12-22).
+  private static readonly STALE_DAYS = 14;
+  private static readonly CART_TERMINAL = ['will_book', 'converted', 'not_interested', 'unreachable'].map((o) => OUTCOME_TO_LEGACY_CART_OUTCOME[o] ?? o);
+  private static readonly CUSTOMER_TERMINAL = ['Converted', 'Not interested', 'Unreachable'];
+
   async listCarts(staffId?: string) {
     const rows = await this.prisma.cart.findMany({
       where: { assignedToId: { not: null }, ...(staffId ? { assignedToId: staffId } : {}) },
@@ -73,11 +81,16 @@ export class SalesCallingService {
       },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((r) => ({ ...r, eventIsLive: !isEventOver(r.event) }));
+    const staleCutoff = Date.now() - SalesCallingService.STALE_DAYS * 24 * 3600000;
+    return rows.map((r) => ({
+      ...r,
+      eventIsLive: !isEventOver(r.event),
+      isStale: !SalesCallingService.CART_TERMINAL.includes(r.followUpOutcome ?? '') && (r.contactedAt ?? r.createdAt).getTime() < staleCutoff,
+    }));
   }
 
   async listCustomers(staffId?: string) {
-    return this.prisma.customerOutreach.findMany({
+    const rows = await this.prisma.customerOutreach.findMany({
       where: staffId ? { assignedToId: staffId } : undefined,
       include: {
         user: { select: { name: true, phone: true, city: true, gender: true } },
@@ -86,6 +99,11 @@ export class SalesCallingService {
       },
       orderBy: { updatedAt: 'desc' },
     });
+    const staleCutoff = Date.now() - SalesCallingService.STALE_DAYS * 24 * 3600000;
+    return rows.map((r) => ({
+      ...r,
+      isStale: !SalesCallingService.CUSTOMER_TERMINAL.includes(r.status) && (r.lastCallAt ?? r.createdAt).getTime() < staleCutoff,
+    }));
   }
 
   /** Only the assigned Sales Person or a Sales Manager/Owner (anyone NOT
@@ -99,11 +117,29 @@ export class SalesCallingService {
     if (callerStaffId && row.assignedToId !== callerStaffId) throw new ForbiddenException('Not your customer');
   }
 
-  async logCartCall(cartId: string, loggedByStaffId: string, outcome: string, note: string | undefined, nextFollowUpAt: string | undefined, callerStaffId?: string) {
+  /** Real-world ask (2026-12-22): nothing stopped a double-click, or a
+   * guest getting called twice within minutes, from logging two call
+   * attempts back to back — both a protection for the guest's actual
+   * phone/WhatsApp experience and against an accidental duplicate log
+   * inflating call-count metrics. A genuinely-due scheduled callback
+   * (nextFollowUpAt already passed) is exempt — that's an intentional,
+   * scheduled second call, not a spam risk. */
+  private static readonly CALL_COOLDOWN_MS = 2 * 3600000; // 2 hours
+  private async assertNotTooSoon(lastCallAt: Date | null, nextFollowUpAt: Date | null, force: boolean | undefined) {
+    if (force || !lastCallAt) return;
+    const dueNow = nextFollowUpAt && nextFollowUpAt.getTime() <= Date.now();
+    if (dueNow) return;
+    if (Date.now() - lastCallAt.getTime() < SalesCallingService.CALL_COOLDOWN_MS) {
+      throw new BadRequestException(`Called ${Math.round((Date.now() - lastCallAt.getTime()) / 60000)} min ago — wait before logging another call, or confirm to log anyway`);
+    }
+  }
+
+  async logCartCall(cartId: string, loggedByStaffId: string, outcome: string, note: string | undefined, nextFollowUpAt: string | undefined, callerStaffId?: string, force?: boolean) {
     if (!SALES_CALL_OUTCOMES.includes(outcome as (typeof SALES_CALL_OUTCOMES)[number])) throw new BadRequestException('Invalid outcome');
     const cart = await this.prisma.cart.findUnique({ where: { id: cartId } });
     if (!cart) throw new NotFoundException('Cart not found');
     this.assertOwnsCart(cart, callerStaffId);
+    await this.assertNotTooSoon(cart.contactedAt, cart.nextFollowUpAt, force);
 
     await this.prisma.callLog.create({ data: { staffId: loggedByStaffId, cartId, outcome, note } });
     await this.prisma.cart.update({
@@ -119,11 +155,12 @@ export class SalesCallingService {
     });
   }
 
-  async logCustomerCall(outreachId: string, loggedByStaffId: string, outcome: string, note: string | undefined, nextFollowUpAt: string | undefined, callerStaffId?: string) {
+  async logCustomerCall(outreachId: string, loggedByStaffId: string, outcome: string, note: string | undefined, nextFollowUpAt: string | undefined, callerStaffId?: string, force?: boolean) {
     if (!SALES_CALL_OUTCOMES.includes(outcome as (typeof SALES_CALL_OUTCOMES)[number])) throw new BadRequestException('Invalid outcome');
     const row = await this.prisma.customerOutreach.findUnique({ where: { id: outreachId } });
     if (!row) throw new NotFoundException('Customer not found');
     this.assertOwnsCustomer(row, callerStaffId);
+    await this.assertNotTooSoon(row.lastCallAt, row.nextFollowUpAt, force);
 
     await this.prisma.callLog.create({ data: { staffId: loggedByStaffId, customerOutreachId: outreachId, outcome, note } });
     await this.prisma.customerOutreach.update({
@@ -177,18 +214,38 @@ export class SalesCallingService {
    * wins forever": a genuine mis-assignment correction. Moves both the
    * cart/customer row AND the underlying user's sticky attribution, same
    * as redistributeStaffBacklog does on pause/removal. */
-  async reassignCart(cartId: string, newStaffId: string) {
-    const cart = await this.prisma.cart.findUnique({ where: { id: cartId }, select: { userId: true } });
+  /** Every manual reassign gets its own SalesReassignmentLog row (Saket's
+   * audit-trail ask, 2026-12-22) — real-money credit moves the instant
+   * assignedToId changes, so "who moved this, from whom, when" needs its
+   * own durable record, not just the current assignedToId overwriting
+   * whatever it used to be. */
+  async reassignCart(cartId: string, newStaffId: string, reassignedById: string) {
+    const cart = await this.prisma.cart.findUnique({ where: { id: cartId }, select: { userId: true, assignedToId: true } });
     if (!cart) throw new NotFoundException('Cart not found');
     await this.prisma.cart.update({ where: { id: cartId }, data: { assignedToId: newStaffId } });
     await this.prisma.user.updateMany({ where: { id: cart.userId }, data: { salesAttributedToId: newStaffId } });
+    await this.prisma.salesReassignmentLog.create({ data: { targetType: 'cart', targetId: cartId, fromStaffId: cart.assignedToId, toStaffId: newStaffId, reassignedById } });
   }
 
-  async reassignCustomer(outreachId: string, newStaffId: string) {
-    const row = await this.prisma.customerOutreach.findUnique({ where: { id: outreachId }, select: { userId: true } });
+  async reassignCustomer(outreachId: string, newStaffId: string, reassignedById: string) {
+    const row = await this.prisma.customerOutreach.findUnique({ where: { id: outreachId }, select: { userId: true, assignedToId: true } });
     if (!row) throw new NotFoundException('Customer not found');
     await this.prisma.customerOutreach.update({ where: { id: outreachId }, data: { assignedToId: newStaffId } });
     await this.prisma.user.updateMany({ where: { id: row.userId }, data: { salesAttributedToId: newStaffId } });
+    await this.prisma.salesReassignmentLog.create({ data: { targetType: 'customer', targetId: outreachId, fromStaffId: row.assignedToId, toStaffId: newStaffId, reassignedById } });
+  }
+
+  /** Audit viewer — most recent reassignments across both queues, newest
+   * first. SalesReassignmentLog keeps plain string ids (no FK relations —
+   * a reassign shouldn't ever be blocked by a later-deleted Staff row), so
+   * names are resolved here with one extra lookup rather than a Prisma
+   * include. */
+  async reassignmentLog() {
+    const logs = await this.prisma.salesReassignmentLog.findMany({ take: 100, orderBy: { createdAt: 'desc' } });
+    const staffIds = [...new Set(logs.flatMap((l) => [l.fromStaffId, l.toStaffId, l.reassignedById].filter((x): x is string => !!x)))];
+    const staff = await this.prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } });
+    const nameOf = (id: string | null) => (id ? staff.find((s) => s.id === id)?.name ?? 'Unknown' : '—');
+    return logs.map((l) => ({ ...l, fromStaffName: nameOf(l.fromStaffId), toStaffName: nameOf(l.toStaffId), reassignedByName: nameOf(l.reassignedById) }));
   }
 
   /** Manager-only — active Sales roster for the reassign dropdown + the
@@ -211,6 +268,29 @@ export class SalesCallingService {
       return { ...updated, redistributed: { carts, customers } };
     }
     return updated;
+  }
+
+  /** Manager-only settings for the program itself — the no-city fallback
+   * and the incentive rate/brackets, previously hardcoded constants
+   * (Saket's "admin-editable" ask, 2026-12-22). Lives under this
+   * controller (not the general admin Settings page) since a Sales
+   * Manager has no access to that page's own module. */
+  async getSettings() {
+    const s = await this.prisma.platformSettings.findUnique({ where: { id: 'main' } });
+    return {
+      salesNoCityFallbackCity: s?.salesNoCityFallbackCity ?? 'Nagpur',
+      salesIncentiveLowRate: s?.salesIncentiveLowRate ?? 0.005,
+      salesIncentiveHighRate: s?.salesIncentiveHighRate ?? 0.01,
+      salesIncentiveBracketLow: s?.salesIncentiveBracketLow ?? 6,
+      salesIncentiveBracketHigh: s?.salesIncentiveBracketHigh ?? 10,
+    };
+  }
+
+  async updateSettings(patch: {
+    salesNoCityFallbackCity?: string; salesIncentiveLowRate?: number; salesIncentiveHighRate?: number;
+    salesIncentiveBracketLow?: number; salesIncentiveBracketHigh?: number;
+  }) {
+    return this.prisma.platformSettings.upsert({ where: { id: 'main' }, create: { id: 'main', ...patch }, update: patch });
   }
 
   /** Manager-only — per-Sales-Person performance, the actual "reports"
