@@ -82,7 +82,7 @@ export class SalesCallingController {
   @RequirePermission(MODULE, 'approve')
   updateSalesStaff(
     @Param('id') id: string,
-    @Body() body: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null },
+    @Body() body: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number },
   ) {
     return this.sales.updateSalesStaff(id, body);
   }

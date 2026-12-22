@@ -1,0 +1,110 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
+
+// Prebooze charges 6-10% commission on an event → incentive rate is 1%;
+// everything else (0%, 1-5%, or over 10%) → 0.5% — Saket's explicit
+// simplification of the original two-bracket rule, 2026-12-22.
+function incentiveRateFor(eventCommissionPct: number | null): number {
+  const pct = eventCommissionPct ?? 0;
+  return pct >= 6 && pct <= 10 ? 0.01 : 0.005;
+}
+
+function monthStart(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+}
+function monthEnd(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+}
+
+/**
+ * Real-money incentive math for the sales-calling program — see Staff.
+ * incentiveMonthlyTarget and SalesIncentiveLedger's own schema comments for
+ * the agreed rule (50 bookings/month bar, then 0.5%/1% of Prebooze's own
+ * commission on everything after that, rate per-booking depending on that
+ * booking's event's commission bracket). Always computed live off current
+ * `confirmed`-status bookings for a month that hasn't been paid out yet —
+ * a refund drops out automatically. Once SalesIncentiveLedger.paidOut is
+ * set for that (staff, month), the frozen row is returned instead, so a
+ * later refund can never retroactively shrink money already handed over.
+ */
+@Injectable()
+export class SalesIncentiveService {
+  constructor(private prisma: PrismaService) {}
+
+  /** The actual figures for one (staffId, month) — month as any Date
+   * within that calendar month, UTC. */
+  async computeForMonth(staffId: string, monthRef: Date) {
+    const existing = await this.prisma.salesIncentiveLedger.findUnique({ where: { staffId_month: { staffId, month: monthStart(monthRef) } } });
+    if (existing?.paidOut) return existing;
+
+    const staff = await this.prisma.staff.findUnique({ where: { id: staffId }, select: { incentiveMonthlyTarget: true } });
+    if (!staff) throw new NotFoundException('Staff not found');
+
+    // Paid bookings only — a free guest-list entry (subtotal 0) never
+    // counts toward the target or the income base (Saket's explicit call,
+    // 2026-12-22): this program pays on real ticket revenue, not on free
+    // list adds.
+    const bookings = await this.prisma.booking.findMany({
+      where: { salesAttributedToId: staffId, status: 'confirmed', subtotal: { gt: 0 }, createdAt: { gte: monthStart(monthRef), lt: monthEnd(monthRef) } },
+      select: { commission: true, event: { select: { commission: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const target = staff.incentiveMonthlyTarget;
+    const eligible = bookings.slice(target); // bookings #1..target are just the qualifying bar
+    const incomeBase = eligible.reduce((sum, b) => sum + b.commission, 0);
+    const incentiveAmount = Math.round(
+      eligible.reduce((sum, b) => sum + b.commission * incentiveRateFor(b.event.commission), 0),
+    );
+
+    return {
+      staffId,
+      month: monthStart(monthRef),
+      qualifyingBookings: bookings.length,
+      targetAtComputation: target,
+      incomeBase,
+      incentiveAmount,
+      paidOut: false,
+      paidUtr: null as string | null,
+      paidAt: null as Date | null,
+    };
+  }
+
+  /** Every Sales Person's current-month figures — the Sales Manager
+   * dashboard's incentive row. */
+  async computeAllForMonth(monthRef: Date) {
+    const staff = await this.prisma.staff.findMany({ where: { roleName: 'Sales Person' }, select: { id: true, name: true } });
+    return Promise.all(staff.map(async (s) => ({ ...(await this.computeForMonth(s.id, monthRef)), name: s.name })));
+  }
+
+  /** Finance/Admin's payout register — persists the just-computed figures
+   * and marks them paid, in one step; a month can only be paid once
+   * (re-marking an already-paid month would silently let its frozen
+   * numbers drift if the caller passed different ones). */
+  async markPaid(staffId: string, monthRef: Date, utr: string) {
+    const month = monthStart(monthRef);
+    const existing = await this.prisma.salesIncentiveLedger.findUnique({ where: { staffId_month: { staffId, month } } });
+    if (existing?.paidOut) throw new BadRequestException('This month has already been paid out');
+
+    const computed = await this.computeForMonth(staffId, monthRef);
+    return this.prisma.salesIncentiveLedger.upsert({
+      where: { staffId_month: { staffId, month } },
+      create: { staffId, month, qualifyingBookings: computed.qualifyingBookings, targetAtComputation: computed.targetAtComputation, incomeBase: computed.incomeBase, incentiveAmount: computed.incentiveAmount, paidOut: true, paidUtr: utr, paidAt: new Date() },
+      update: { qualifyingBookings: computed.qualifyingBookings, targetAtComputation: computed.targetAtComputation, incomeBase: computed.incomeBase, incentiveAmount: computed.incentiveAmount, paidOut: true, paidUtr: utr, paidAt: new Date() },
+    });
+  }
+
+  /** Finance's register view — every month that's ever been paid, plus
+   * (if asked) the current month's live-computed-but-unpaid figures for
+   * every Sales Person, so Finance can see what's coming due without
+   * waiting for month-end. */
+  async payoutRegister() {
+    const paid = await this.prisma.salesIncentiveLedger.findMany({
+      where: { paidOut: true },
+      include: { staff: { select: { name: true } } },
+      orderBy: [{ month: 'desc' }, { staff: { name: 'asc' } }],
+    });
+    const current = await this.computeAllForMonth(new Date());
+    return { paid, currentMonth: current.filter((c) => !c.paidOut) };
+  }
+}

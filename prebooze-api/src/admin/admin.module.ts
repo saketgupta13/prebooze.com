@@ -32,6 +32,8 @@ import { AdminInvoicesController } from '../invoices/invoices-admin.controller';
 import { AdminSubscriptionsController } from './admin-subscriptions.controller';
 import { AdminLeadsController, LeadDraftController } from './leads.controller';
 import { SalesCallingController } from './sales-calling.controller';
+import { SalesIncentiveController } from './sales-incentive.controller';
+import { SalesIncentiveService } from './sales-incentive.service';
 import { AdminSettlementsController } from './settlements.controller';
 import { AdminSupportTicketsController } from './support-tickets.controller';
 import { AppDownloadsController } from './app-downloads.controller';
@@ -138,6 +140,7 @@ import { redisProvider } from '../redis.provider';
     AdminSubscriptionsController,
     AdminLeadsController,
     SalesCallingController,
+    SalesIncentiveController,
     LeadDraftController,
     AdminSettlementsController,
     AdminSupportTicketsController,
@@ -197,6 +200,7 @@ import { redisProvider } from '../redis.provider';
     CronService,
     SalesAssignmentService,
     SalesCallingService,
+    SalesIncentiveService,
     SettlementsService,
     AdminSupportTicketsService,
     SocialService,

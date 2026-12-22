@@ -2220,6 +2220,41 @@ model CityRotationCursor {
 }
 
 /**
+ * One row per (Staff, calendar month) — the real incentive-pay register
+ * for the sales-calling program (Saket's ask, 2026-12-22: 50 bookings/
+ * month target, then 0.5%/1% of Prebooze's own commission on everything
+ * after that, rate depending on the event's commission bracket). Recomputed
+ * live off current confirmed-booking data every time it's viewed (so a
+ * refund drops out of both the count and the income base automatically)
+ * until paidOut is set — same paid/UTR-register pattern as Organizer/
+ * VenueLedgerTx's withdrawal tracking, which is what actually freezes a
+ * number against later refunds once it's been handed over for real.
+ */
+model SalesIncentiveLedger {
+  id      String @id @default(cuid())
+  staffId String
+  staff   Staff  @relation(fields: [staffId], references: [id])
+  // First day of the calendar month this row is for, always 00:00 UTC —
+  // e.g. 2026-12-01 for December. Lets a unique index exist without a
+  // separate year/month pair.
+  month DateTime
+
+  qualifyingBookings Int // how many confirmed bookings counted toward the target that month, at computation time
+  targetAtComputation Int // the target actually in effect when computed — a later roster change shouldn't silently reinterpret an already-paid month
+  incomeBase    Int // sum of Booking.commission across incentive-eligible bookings (paise/rupee-int, same unit as Booking.commission)
+  incentiveAmount Int // the actual payout figure, already rate-applied
+
+  paidOut    Boolean   @default(false)
+  paidUtr    String?
+  paidAt     DateTime?
+
+  computedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([staffId, month])
+}
+
+/**
  * Organizer earnings ledger. Credited with the booking subtotal (not the
  * booking fee, which is platform revenue) when a booking on their event is
  * confirmed, debited on cancellation/refund and on withdrawal. No
@@ -2658,12 +2693,21 @@ model Staff {
   callTarget       Int? // calls/day
   conversionTarget Int? // bookings/week
 
-  assignedCarts       Cart[]
-  outreachCustomers   CustomerOutreach[]
-  attributedUsers     User[]             @relation("UserSalesAttributed")
-  attributedBookings  Booking[]          @relation("BookingSalesAttributed")
-  callLogs            CallLog[]
+  // Real pay, not just a tracked metric (Saket's "give incentive" ask,
+  // 2026-12-22) — bookings needed in a calendar month before any incentive
+  // accrues that month, Sales-Manager-editable per person. 50 is the
+  // agreed default; null never happens for an actual Sales Person row
+  // (defaulted at creation) — see SalesIncentiveService for how this is
+  // actually used.
+  incentiveMonthlyTarget Int @default(50)
+
+  assignedCarts         Cart[]
+  outreachCustomers     CustomerOutreach[]
+  attributedUsers       User[]             @relation("UserSalesAttributed")
+  attributedBookings    Booking[]          @relation("BookingSalesAttributed")
+  callLogs              CallLog[]
   personalNotifications AdminNotification[]
+  incentiveLedger        SalesIncentiveLedger[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

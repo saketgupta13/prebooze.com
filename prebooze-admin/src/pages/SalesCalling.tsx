@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
-  liveSalesCalling, liveMe, LiveApiError, SALES_CALL_OUTCOMES,
-  type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow,
+  liveSalesCalling, liveSalesIncentive, liveMe, LiveApiError, SALES_CALL_OUTCOMES,
+  type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow, type LiveIncentiveMonth,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
@@ -476,6 +476,19 @@ export function SalesRoster() {
       setErr(e instanceof LiveApiError ? e.message : 'Failed to update target');
     }
   };
+  // Unlike callTarget/conversionTarget, incentiveMonthlyTarget is never
+  // null on the backend (default 50) — an emptied input just reverts to
+  // whatever's already stored, rather than sending an invalid null.
+  const setIncentiveTarget = async (s: LiveSalesStaff, value: string) => {
+    const n = value.trim() ? parseInt(value, 10) : NaN;
+    if (!Number.isFinite(n) || n < 1) return;
+    try {
+      await liveSalesCalling.updateStaff(s.id, { incentiveMonthlyTarget: n });
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to update target');
+    }
+  };
 
   return (
     <div className="stack fade" style={{ maxWidth: 900 }}>
@@ -525,6 +538,12 @@ export function SalesRoster() {
               <input className="input" style={{ padding: '4px 6px', fontSize: 12 }} inputMode="numeric" defaultValue={s.conversionTarget ?? ''} onBlur={(e) => setTarget(s, 'conversionTarget', e.target.value)} />
             </div>
           </div>
+          {s.roleName === 'Sales Person' && (
+            <div className="field">
+              <label className="tiny muted">Incentive target (bookings/month, before 0.5-1% kicks in)</label>
+              <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 120 }} inputMode="numeric" defaultValue={s.incentiveMonthlyTarget} onBlur={(e) => setIncentiveTarget(s, e.target.value)} />
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -593,6 +612,11 @@ export function SalesDashboard() {
               <Kpi label="Revenue attributed" value={`₹${r.revenueAttributed.toLocaleString('en-IN')}`} />
             </div>
 
+            <div className="kpi-grid">
+              <Kpi label="Paid bookings this month" value={`${r.bookingsThisMonth} / ${r.incentiveMonthlyTarget}`} alert={r.bookingsThisMonth < r.incentiveMonthlyTarget} />
+              <Kpi label="Incentive earned this month" value={`₹${r.incentiveThisMonth.toLocaleString('en-IN')}`} />
+            </div>
+
             <div className="tiny muted" style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
               <span>Carts: {r.contactedCarts}/{r.assignedCarts} contacted, {r.convertedCarts} converted</span>
               <span>Customers: {r.contactedCustomers}/{r.assignedCustomers} contacted, {r.convertedCustomers} converted</span>
@@ -602,6 +626,95 @@ export function SalesDashboard() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function monthLabel(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+function thisMonthIso(): string {
+  const d = new Date();
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString();
+}
+
+/** Finance/Admin's payout register for the sales-incentive program — every
+ * month that's actually been paid, plus the current month's live (unpaid)
+ * figures for every Sales Person so Finance can see what's coming due
+ * without waiting for month-end. Marking paid freezes that exact number
+ * against later refunds (see SalesIncentiveService's own comment) — the
+ * UTR is required precisely so this register also IS the real payment
+ * record, not just a reminder to go pay it elsewhere. */
+export function SalesIncentiveRegister() {
+  const session = useLiveSession();
+  const { token } = session;
+  const [paid, setPaid] = useState<LiveIncentiveMonth[]>([]);
+  const [currentMonth, setCurrentMonth] = useState<LiveIncentiveMonth[]>([]);
+  const [utrInputs, setUtrInputs] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = () => {
+    setLoading(true);
+    liveSalesIncentive.register()
+      .then((r) => { setPaid(r.paid); setCurrentMonth(r.currentMonth); })
+      .catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load'))
+      .finally(() => setLoading(false));
+  };
+  useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
+
+  const gate = useLiveGate('Sales incentive register', session);
+  if (gate) return gate;
+
+  const pay = async (staffId: string) => {
+    const utr = (utrInputs[staffId] ?? '').trim();
+    if (!utr) { setErr('Enter the UTR/payment reference before marking paid'); return; }
+    setBusyId(staffId);
+    try {
+      await liveSalesIncentive.markPaid(staffId, thisMonthIso(), utr);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to mark paid');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="stack fade" style={{ maxWidth: 900 }}>
+      <LiveHeaderBar title="Sales incentive payouts" session={session} />
+      <h1 className="page-title">Sales incentive payouts</h1>
+      {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
+      {loading && <div className="tiny muted">Loading…</div>}
+
+      <div className="display" style={{ fontWeight: 700 }}>This month (not yet paid)</div>
+      {currentMonth.length === 0 && <div className="card muted small">Nothing due yet this month.</div>}
+      {currentMonth.map((r) => (
+        <div key={r.staffId} className="card" style={{ padding: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ fontWeight: 700 }}>{r.name}</div>
+            <div className="tiny muted">{r.qualifyingBookings} / {r.targetAtComputation} bookings · income base ₹{r.incomeBase.toLocaleString('en-IN')}</div>
+          </div>
+          <Tag label={`₹${r.incentiveAmount.toLocaleString('en-IN')}`} cls={r.incentiveAmount > 0 ? 'tag-green' : 'tag-amber'} />
+          <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 160 }} placeholder="UTR / payment ref" value={utrInputs[r.staffId] ?? ''} onChange={(e) => setUtrInputs((p) => ({ ...p, [r.staffId]: e.target.value }))} />
+          <button type="button" className="btn btn-pri btn-sm" disabled={busyId === r.staffId || r.incentiveAmount === 0} onClick={() => pay(r.staffId)}>
+            {busyId === r.staffId ? 'Saving…' : 'Mark paid'}
+          </button>
+        </div>
+      ))}
+
+      <div className="display" style={{ fontWeight: 700, marginTop: 10 }}>Paid history</div>
+      {paid.length === 0 && <div className="card muted small">No incentive months paid out yet.</div>}
+      {paid.map((r) => (
+        <div key={`${r.staffId}-${r.month}`} className="card" style={{ padding: 10, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ fontWeight: 700 }}>{r.name} — {monthLabel(r.month)}</div>
+            <div className="tiny muted">{r.qualifyingBookings} / {r.targetAtComputation} bookings · UTR {r.paidUtr}</div>
+          </div>
+          <Tag label={`₹${r.incentiveAmount.toLocaleString('en-IN')}`} cls="tag-green" />
+        </div>
+      ))}
     </div>
   );
 }

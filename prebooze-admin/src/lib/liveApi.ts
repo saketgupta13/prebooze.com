@@ -1848,14 +1848,21 @@ export interface LiveSalesCustomer {
 export interface LiveSalesStaff {
   id: string; name: string; email: string; roleName: string; city: string | null;
   salesCities: string[]; salesActive: boolean; callTarget: number | null; conversionTarget: number | null;
+  incentiveMonthlyTarget: number;
 }
 export interface LiveSalesDashboardRow {
   id: string; name: string; email: string; salesCities: string[]; salesActive: boolean;
-  callTarget: number | null; conversionTarget: number | null;
+  callTarget: number | null; conversionTarget: number | null; incentiveMonthlyTarget: number;
   callsToday: number; conversionsThisWeek: number;
   assignedCarts: number; contactedCarts: number; convertedCarts: number;
   assignedCustomers: number; contactedCustomers: number; convertedCustomers: number;
   bookingsAttributed: number; revenueAttributed: number;
+  bookingsThisMonth: number; incentiveThisMonth: number;
+}
+export interface LiveIncentiveMonth {
+  staffId: string; name?: string; month: string;
+  qualifyingBookings: number; targetAtComputation: number; incomeBase: number; incentiveAmount: number;
+  paidOut: boolean; paidUtr: string | null; paidAt: string | null;
 }
 export const liveSalesCalling = {
   carts: () => liveFetch<LiveSalesCart[]>('/admin/sales-calling/carts'),
@@ -1869,9 +1876,14 @@ export const liveSalesCalling = {
   updateCustomerProfile: (id: string, patch: { city?: string; gender?: string }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/profile`, { method: 'PATCH', body: patch }),
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),
-  updateStaff: (id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null }) =>
+  updateStaff: (id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) =>
     liveFetch<LiveSalesStaff>(`/admin/sales-calling/staff/${id}`, { method: 'PATCH', body: patch }),
   dashboard: () => liveFetch<LiveSalesDashboardRow[]>('/admin/sales-calling/dashboard'),
+};
+export const liveSalesIncentive = {
+  register: () => liveFetch<{ paid: LiveIncentiveMonth[]; currentMonth: LiveIncentiveMonth[] }>('/admin/sales-incentive/register'),
+  markPaid: (staffId: string, month: string, utr: string) =>
+    liveFetch<LiveIncentiveMonth>(`/admin/sales-incentive/${staffId}/pay`, { body: { month, utr } }),
 };
 
 export interface LiveMonitor {

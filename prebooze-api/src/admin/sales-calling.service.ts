@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { SalesAssignmentService } from './sales-assignment.service';
+import { SalesIncentiveService } from './sales-incentive.service';
 
 // One shared outcome vocabulary for BOTH queues (Saket's "merge the status
 // of abandoned cart and customers" ask, 2026-12-22) — a call logged from
@@ -53,6 +54,7 @@ export class SalesCallingService {
   constructor(
     private prisma: PrismaService,
     private assignment: SalesAssignmentService,
+    private incentive: SalesIncentiveService,
   ) {}
 
   /** Returns every assigned cart, each tagged with eventIsLive — the
@@ -194,12 +196,12 @@ export class SalesCallingService {
   async listSalesStaff() {
     return this.prisma.staff.findMany({
       where: { roleName: { in: ['Sales Manager', 'Sales Person'] } },
-      select: { id: true, name: true, email: true, roleName: true, salesCities: true, salesActive: true, callTarget: true, conversionTarget: true, city: true },
+      select: { id: true, name: true, email: true, roleName: true, salesCities: true, salesActive: true, callTarget: true, conversionTarget: true, incentiveMonthlyTarget: true, city: true },
       orderBy: { name: 'asc' },
     });
   }
 
-  async updateSalesStaff(id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null }) {
+  async updateSalesStaff(id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) {
     const staff = await this.prisma.staff.findUnique({ where: { id } });
     if (!staff) throw new NotFoundException('Staff not found');
     const wasActive = staff.salesActive;
@@ -220,7 +222,7 @@ export class SalesCallingService {
   async managerDashboard() {
     const staff = await this.prisma.staff.findMany({
       where: { roleName: 'Sales Person' },
-      select: { id: true, name: true, email: true, salesCities: true, salesActive: true, callTarget: true, conversionTarget: true },
+      select: { id: true, name: true, email: true, salesCities: true, salesActive: true, callTarget: true, conversionTarget: true, incentiveMonthlyTarget: true },
       orderBy: { name: 'asc' },
     });
 
@@ -248,6 +250,8 @@ export class SalesCallingService {
           this.prisma.booking.aggregate({ where: { salesAttributedToId: s.id, status: 'confirmed' }, _sum: { total: true } }),
         ]);
 
+        const monthIncentive = await this.incentive.computeForMonth(s.id, new Date());
+
         return {
           ...s,
           callsToday,
@@ -256,6 +260,8 @@ export class SalesCallingService {
           assignedCustomers, contactedCustomers, convertedCustomers,
           bookingsAttributed,
           revenueAttributed: revenueAttributed._sum.total ?? 0,
+          bookingsThisMonth: monthIncentive.qualifyingBookings,
+          incentiveThisMonth: monthIncentive.incentiveAmount,
         };
       }),
     );

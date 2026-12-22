@@ -109,10 +109,14 @@ const SALES_ROSTER_NAV = { to: '/sales-calling/roster', icon: UserCog, label: 'S
 // Sales Manager only — the actual "reports" deliverable (per-person
 // performance vs. targets, conversion rate, revenue attributed).
 const SALES_DASHBOARD_NAV = { to: '/sales-calling/dashboard', icon: BarChart3, label: 'Sales dashboard' };
+// Real money owed to real people — same Sales-Manager-only visibility as
+// the roster/dashboard, not the generic NAV_MODULE/Owner-sees-everything
+// path, so it stays consistent with where the rest of this program lives.
+const SALES_PAYOUTS_NAV = { to: '/sales-calling/payouts', icon: Banknote, label: 'Sales incentive payouts' };
 
 // Every admin section, searchable by name — "jump to X" rather than
 // searching data records (that's the second half of the search results).
-const SECTION_NAV = [...MAIN_NAV, ...CONTENT_NAV, ...EXTRA_NAV, ...SALES_CALLING_NAV, SALES_ROSTER_NAV, SALES_DASHBOARD_NAV];
+const SECTION_NAV = [...MAIN_NAV, ...CONTENT_NAV, ...EXTRA_NAV, ...SALES_CALLING_NAV, SALES_ROSTER_NAV, SALES_DASHBOARD_NAV, SALES_PAYOUTS_NAV];
 
 // Which PERM_MODULES cell (see prebooze-admin's data.ts / prebooze-api's
 // staff.service.ts — identical strings on both sides) actually gates each
@@ -232,6 +236,7 @@ export default function AdminLayout() {
       if (staffMeta.roleName === 'Sales Manager') {
         set.add('/sales-calling/roster');
         set.add('/sales-calling/dashboard');
+        set.add('/sales-calling/payouts');
       }
     }
     return set;
@@ -241,7 +246,7 @@ export default function AdminLayout() {
   const contentNav = useMemo(() => CONTENT_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
   const extraNav = useMemo(() => EXTRA_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
   const salesCallingNav = useMemo(
-    () => [...SALES_CALLING_NAV, SALES_ROSTER_NAV, SALES_DASHBOARD_NAV].filter((n) => visibleTo.has(n.to)),
+    () => [...SALES_CALLING_NAV, SALES_ROSTER_NAV, SALES_DASHBOARD_NAV, SALES_PAYOUTS_NAV].filter((n) => visibleTo.has(n.to)),
     [visibleTo],
   );
   const mobileNav = useMemo(() => MOBILE_NAV.filter((n) => visibleTo.has(n.to)), [visibleTo]);
