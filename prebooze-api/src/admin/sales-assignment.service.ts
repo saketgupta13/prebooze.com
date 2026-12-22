@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { TEST_PHONE_NUMBERS } from '../common/test-phone-numbers';
 import { NotificationsService } from './notifications.service';
+import { WhatsappService } from '../notifications/whatsapp';
 
 /**
  * Core rotation/attribution logic for the sales-calling program — shared by
@@ -16,6 +17,7 @@ export class SalesAssignmentService {
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
+    private wa: WhatsappService,
   ) {}
 
   /** Every active Sales Person covering `city`, sorted by id for a
@@ -231,20 +233,29 @@ export class SalesAssignmentService {
 
     const dueCarts = await this.prisma.cart.findMany({
       where: { nextFollowUpAt: { lte: now }, reminderSentAt: null, assignedToId: { not: null } },
-      select: { id: true, assignedToId: true, user: { select: { name: true } } },
+      select: { id: true, assignedToId: true, user: { select: { name: true } }, assignedTo: { select: { phone: true } } },
     });
     for (const c of dueCarts) {
-      await this.notifications.notifyStaff(c.assignedToId!, '📞', `Callback due now — ${c.user.name || 'a guest'} (abandoned cart)`, '/sales-calling/carts');
+      const text = `Callback due now — ${c.user.name || 'a guest'} (abandoned cart)`;
+      await this.notifications.notifyStaff(c.assignedToId!, '📞', text, '/sales-calling/carts');
+      // Same 'staff_alert' AiSensy campaign/template the rest of admin
+      // already uses for staff-facing WhatsApp alerts (StaffAlertsService)
+      // — reused here rather than a new template, since that's its own
+      // real-world approval step that would otherwise block this from
+      // ever actually sending (see WhatsappService's own comment).
+      if (c.assignedTo?.phone) await this.wa.send(c.assignedTo.phone, 'staff_alert', [text]).catch(() => {});
       await this.prisma.cart.update({ where: { id: c.id }, data: { reminderSentAt: now } });
       n++;
     }
 
     const dueCustomers = await this.prisma.customerOutreach.findMany({
       where: { nextFollowUpAt: { lte: now }, reminderSentAt: null, assignedToId: { not: null } },
-      select: { id: true, assignedToId: true, user: { select: { name: true } } },
+      select: { id: true, assignedToId: true, user: { select: { name: true } }, assignedTo: { select: { phone: true } } },
     });
     for (const c of dueCustomers) {
-      await this.notifications.notifyStaff(c.assignedToId!, '📞', `Callback due now — ${c.user.name || 'a customer'}`, '/sales-calling/customers');
+      const text = `Callback due now — ${c.user.name || 'a customer'}`;
+      await this.notifications.notifyStaff(c.assignedToId!, '📞', text, '/sales-calling/customers');
+      if (c.assignedTo?.phone) await this.wa.send(c.assignedTo.phone, 'staff_alert', [text]).catch(() => {});
       await this.prisma.customerOutreach.update({ where: { id: c.id }, data: { reminderSentAt: now } });
       n++;
     }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
-  liveSalesCalling, LiveApiError, SALES_CALL_OUTCOMES,
+  liveSalesCalling, liveMe, LiveApiError, SALES_CALL_OUTCOMES,
   type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
@@ -24,12 +24,17 @@ const STATUS_COLOR: Record<string, string> = {
 // Quick-action links — one real friction point from live use: she was
 // manually dialing numbers off the screen. +91/spaces stripped for wa.me's
 // international-digits-only format; tel: tolerates the raw string fine.
-function CallLinks({ phone }: { phone: string }) {
+// The WhatsApp link now also pre-fills a real message naming the signed-in
+// Sales Person (Saket's ask, 2026-12-22) — wa.me's `?text=` just opens the
+// chat with that text already typed, it's still her tapping Send herself,
+// not an automated send.
+function CallLinks({ phone, name, salesPersonName, context }: { phone: string; name: string; salesPersonName: string; context: string }) {
   const digits = phone.replace(/[^\d]/g, '');
+  const message = `Hi ${name || 'there'}, this is ${salesPersonName || 'the Prebooze team'} from Prebooze, calling in regards to ${context}.`;
   return (
     <span style={{ display: 'inline-flex', gap: 6, marginLeft: 6 }}>
       <a href={`tel:${phone}`} className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="Call">📞</a>
-      <a href={`https://wa.me/${digits}`} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="WhatsApp">💬</a>
+      <a href={`https://wa.me/${digits}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="WhatsApp">💬</a>
     </span>
   );
 }
@@ -102,6 +107,7 @@ export function SalesCallingCarts() {
   const { token } = session;
   const [allRows, setAllRows] = useState<LiveSalesCart[]>([]);
   const [staffOptions, setStaffOptions] = useState<LiveSalesStaff[]>([]);
+  const [myName, setMyName] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -116,6 +122,7 @@ export function SalesCallingCarts() {
     liveSalesCalling.staff().then((s) => setStaffOptions(s.filter((x) => x.roleName === 'Sales Person'))).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
+  useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
 
   const gate = useLiveGate('Sales calling — carts', session);
   if (gate) return gate;
@@ -221,7 +228,7 @@ export function SalesCallingCarts() {
         <div key={c.id} className="card" style={{ padding: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span><CallLinks phone={c.user.phone} /></div>
+              <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span><CallLinks phone={c.user.phone} name={c.user.name} salesPersonName={myName} context={`your booking for ${c.event.title}`} /></div>
               <div className="tiny muted">{c.event.title}{c.event.organizer ? ` (${c.event.organizer.brandName})` : ''} · ₹{c.total} · {c.user.city || 'no city'}</div>
             </div>
             <div style={{ textAlign: 'right' }}>
@@ -279,6 +286,7 @@ export function SalesCallingCustomers() {
   const { token } = session;
   const [rows, setRows] = useState<LiveSalesCustomer[]>([]);
   const [staffOptions, setStaffOptions] = useState<LiveSalesStaff[]>([]);
+  const [myName, setMyName] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -291,6 +299,7 @@ export function SalesCallingCustomers() {
     liveSalesCalling.staff().then((s) => setStaffOptions(s.filter((x) => x.roleName === 'Sales Person'))).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
+  useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
 
   const gate = useLiveGate('Sales calling — customers', session);
   if (gate) return gate;
@@ -372,7 +381,7 @@ export function SalesCallingCustomers() {
         <div key={c.id} className="card" style={{ padding: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span><CallLinks phone={c.user.phone} /></div>
+              <div style={{ fontWeight: 700 }}>{c.user.name || 'Unnamed'} <span className="tiny muted">· {c.user.phone}</span><CallLinks phone={c.user.phone} name={c.user.name} salesPersonName={myName} context="your Prebooze account" /></div>
               <div className="tiny muted">
                 {c.user.city || <span style={{ color: 'var(--red)' }}>no city</span>}
                 {' · '}
