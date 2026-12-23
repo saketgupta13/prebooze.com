@@ -263,6 +263,7 @@ export function SalesCallingCarts() {
           {c.callLogs.length > 0 && (
             <div className="tiny muted" style={{ marginTop: 6 }}>
               {c.callLogs.length} call{c.callLogs.length > 1 ? 's' : ''} so far — last: {OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
+              {c.callLogs[0].note && <div style={{ marginTop: 2 }}>Note: {c.callLogs[0].note}</div>}
             </div>
           )}
           <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
@@ -441,6 +442,7 @@ export function SalesCallingCustomers() {
           {c.callLogs.length > 0 && (
             <div className="tiny muted" style={{ marginTop: 6 }}>
               Last call: {OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
+              {c.callLogs[0].note && <div style={{ marginTop: 2 }}>Note: {c.callLogs[0].note}</div>}
             </div>
           )}
           {(!c.user.city || !c.user.gender) && (
