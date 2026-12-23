@@ -299,6 +299,11 @@ const GENDER_OPTIONS = ['male', 'female', 'other'];
 function AppPlatformControl({ lastLoginAt, lastLoginPlatform, busy, onSave }: {
   lastLoginAt: string | null; lastLoginPlatform: string | null; busy: boolean; onSave: (platform: 'app' | 'web') => void;
 }) {
+  // Controlled by the real saved value (not reset to a blank placeholder
+  // after each save) — a hardcoded value="" made every save LOOK like it
+  // did nothing, since the dropdown always snapped back to "Ask…"
+  // regardless of what was just picked (real bug, 2026-12-23).
+  const value = lastLoginPlatform === 'app' || lastLoginPlatform === 'web' ? lastLoginPlatform : '';
   return (
     <div className="tiny muted" style={{ marginTop: 6, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
       <span>
@@ -307,12 +312,13 @@ function AppPlatformControl({ lastLoginAt, lastLoginPlatform, busy, onSave }: {
       <span>— has the app?</span>
       <select
         className="input chip" style={{ padding: '2px 6px', fontSize: 11, width: 90 }} disabled={busy}
-        value="" onChange={(e) => { if (e.target.value) onSave(e.target.value as 'app' | 'web'); }}
+        value={value} onChange={(e) => { if (e.target.value) onSave(e.target.value as 'app' | 'web'); }}
       >
         <option value="" disabled>Ask…</option>
         <option value="app">Yes, app</option>
         <option value="web">No, web only</option>
       </select>
+      {busy && <span>Saving…</span>}
     </div>
   );
 }
