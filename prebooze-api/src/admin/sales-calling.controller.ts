@@ -28,6 +28,12 @@ export class SalesCallingController {
     return this.sales.listCarts(scopeOf(req));
   }
 
+  @Get('booking/:id')
+  @RequirePermission(MODULE, 'view')
+  bookingDetail(@Param('id') id: string, @Req() req: StaffReq) {
+    return this.sales.bookingDetailForNotification(decodeURIComponent(id), scopeOf(req));
+  }
+
   @Post('carts/:id/call')
   @RequirePermission(MODULE, 'edit')
   logCartCall(

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
   liveSalesCalling, liveSalesIncentive, liveMe, LiveApiError, SALES_CALL_OUTCOMES,
   type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow, type LiveIncentiveMonth, type LiveIncentiveBooking,
-  type LiveReassignmentLog, type LiveSalesSettings,
+  type LiveReassignmentLog, type LiveSalesSettings, type LiveSalesBookingDetail,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
@@ -52,13 +53,21 @@ function formatDateTime(iso: string | null): string {
  * themselves all sit on the same baseline — the "Call back on" field used
  * to be the only one with a label, which pushed it down out of line with
  * the rest (real feedback, 2026-12-22). */
-function CallLogForm({ onSubmit, busy }: {
+function CallLogForm({ onSubmit, busy, lastOutcome }: {
   onSubmit: (outcome: string, note: string, nextFollowUpAt: string) => void;
   busy: boolean;
+  // The outcome whoever (Sales Person OR Manager) last actually selected
+  // for this row — the dropdown used to always start back at "No answer"
+  // regardless of what was really logged, making it look like nothing had
+  // ever been chosen (real bug, 2026-12-23). Re-syncs whenever the row's
+  // own data changes (a fresh load() after someone else logs a call too).
+  lastOutcome?: string;
 }) {
-  const [outcome, setOutcome] = useState<string>(SALES_CALL_OUTCOMES[0]);
+  const validLastOutcome = lastOutcome && (SALES_CALL_OUTCOMES as readonly string[]).includes(lastOutcome) ? lastOutcome : SALES_CALL_OUTCOMES[0];
+  const [outcome, setOutcome] = useState<string>(validLastOutcome);
   const [note, setNote] = useState('');
   const [nextAt, setNextAt] = useState('');
+  useEffect(() => { setOutcome(validLastOutcome); }, [validLastOutcome]);
   const fieldLabel: React.CSSProperties = { fontSize: 10, display: 'block', marginBottom: 2 };
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 6 }}>
@@ -279,7 +288,7 @@ export function SalesCallingCarts() {
               {c.callLogs[0].note && <div style={{ marginTop: 2 }}>Note: {c.callLogs[0].note}</div>}
             </div>
           )}
-          <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
+          <CallLogForm busy={busyId === c.id} lastOutcome={c.callLogs[0]?.outcome} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>
       ))}
     </div>
@@ -365,6 +374,7 @@ export function SalesCallingCustomers() {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('All');
   const [staleOnly, setStaleOnly] = useState(false);
+  const [appFilter, setAppFilter] = useState<'all' | 'app' | 'web'>('all');
   const [myProgress, setMyProgress] = useState<LiveIncentiveMonth | null>(null);
 
   const load = () => {
@@ -389,6 +399,7 @@ export function SalesCallingCustomers() {
 
   let list = tab === 'All' ? rows : rows.filter((r) => r.status === tab);
   if (staleOnly) list = list.filter((r) => r.isStale);
+  if (appFilter !== 'all') list = list.filter((r) => r.user.lastLoginPlatform === appFilter);
   if (query.trim()) {
     const q = query.trim().toLowerCase();
     list = list.filter((r) => (r.user.name + r.user.phone).toLowerCase().includes(q));
@@ -483,6 +494,12 @@ export function SalesCallingCustomers() {
         <button type="button" className={`chip ${staleOnly ? 'on' : ''}`} onClick={() => setStaleOnly((v) => !v)}>
           Stale ({rows.filter((r) => r.isStale).length})
         </button>
+        <button type="button" className={`chip ${appFilter === 'app' ? 'on' : ''}`} onClick={() => setAppFilter((v) => (v === 'app' ? 'all' : 'app'))}>
+          Yes, app ({rows.filter((r) => r.user.lastLoginPlatform === 'app').length})
+        </button>
+        <button type="button" className={`chip ${appFilter === 'web' ? 'on' : ''}`} onClick={() => setAppFilter((v) => (v === 'web' ? 'all' : 'web'))}>
+          No, web only ({rows.filter((r) => r.user.lastLoginPlatform === 'web').length})
+        </button>
       </div>
 
       <SearchBox value={query} onChange={setQuery} placeholder="Search name, phone…" />
@@ -517,7 +534,7 @@ export function SalesCallingCustomers() {
             <ProfileFixForm city={c.user.city ?? ''} gender={c.user.gender ?? ''} busy={busyId === c.id} onSave={(city, gender) => saveProfile(c.id, city, gender)} />
           )}
           <AppPlatformControl lastLoginAt={c.user.lastLoginAt} lastLoginPlatform={c.user.lastLoginPlatform} busy={busyId === c.id} onSave={(platform) => saveAppPlatform(c.id, platform)} />
-          <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
+          <CallLogForm busy={busyId === c.id} lastOutcome={c.callLogs[0]?.outcome} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>
       ))}
     </div>
@@ -966,6 +983,52 @@ export function SalesIncentiveRegister() {
           <Tag label={`₹${r.incentiveAmount.toLocaleString('en-IN')}`} cls="tag-green" />
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Where a "Converted" notification's "tap to open" link actually lands —
+ * deliberately NOT the real /bookings/:id page, which needs the general
+ * Bookings module's own 'view' permission that Sales roles don't have
+ * (clicking through used to 403 silently, showing nothing at all — real
+ * bug, 2026-12-23). This view only ever resolves a booking the sales-
+ * calling program itself touched, gated on the same 'Sales calling'
+ * permission as the rest of this page. */
+export function SalesCallingBookingDetail() {
+  const { id } = useParams<{ id: string }>();
+  const session = useLiveSession();
+  const [booking, setBooking] = useState<LiveSalesBookingDetail | null>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (!id || !session.token) return;
+    liveSalesCalling.bookingDetail(id)
+      .then(setBooking)
+      .catch((e) => setErr(e instanceof LiveApiError ? e.message : 'Failed to load booking'));
+  }, [id, session.token]);
+
+  const gate = useLiveGate('Booking detail', session);
+  if (gate) return gate;
+
+  return (
+    <div className="stack fade" style={{ maxWidth: 600 }}>
+      <LiveHeaderBar title="Booking detail" session={session} />
+      {err && <div className="card" style={{ borderColor: 'var(--red)', color: 'var(--red)' }}>{err}</div>}
+      {!booking && !err && <div className="tiny muted">Loading…</div>}
+      {booking && (
+        <div className="card" style={{ padding: 16 }}>
+          <div className="page-title" style={{ marginBottom: 4 }}>{booking.mainGuest || 'Unnamed guest'}</div>
+          <div className="tiny muted" style={{ marginBottom: 10 }}>{booking.whatsapp} · Booking {booking.id}</div>
+          <div className="stack" style={{ gap: 6 }}>
+            <div><span className="tiny muted">Event</span><div style={{ fontWeight: 600 }}>{booking.event.title}</div></div>
+            <div><span className="tiny muted">Booked on</span><div>{formatDateTime(booking.createdAt)}</div></div>
+            <div><span className="tiny muted">Tickets</span><div>{booking.qty}</div></div>
+            <div><span className="tiny muted">Total paid</span><div>₹{booking.total.toLocaleString('en-IN')}</div></div>
+            <div><span className="tiny muted">Commission</span><div>₹{booking.commission.toLocaleString('en-IN')}</div></div>
+            <div><span className="tiny muted">Status</span><div><Tag label={booking.status} cls="tag-green" /></div></div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1883,8 +1883,14 @@ export interface LiveIncentiveBooking {
   event: { title: string; commission: number | null };
   eligible: boolean; incentiveRate: number;
 }
+export interface LiveSalesBookingDetail {
+  id: string; createdAt: string; mainGuest: string; whatsapp: string; qty: number; total: number; subtotal: number;
+  commission: number; status: string; salesAttributedToId: string | null;
+  event: { title: string; slug: string; date: string };
+}
 export const liveSalesCalling = {
   carts: () => liveFetch<LiveSalesCart[]>('/admin/sales-calling/carts'),
+  bookingDetail: (id: string) => liveFetch<LiveSalesBookingDetail>(`/admin/sales-calling/booking/${encodeURIComponent(id)}`),
   logCartCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null; force?: boolean }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/call`, { body }),
   reassignCart: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/reassign`, { body: { staffId } }),

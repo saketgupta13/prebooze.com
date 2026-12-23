@@ -9,7 +9,7 @@ import EventEditorReal from './pages/EventEditorReal';
 import Bookings from './pages/Bookings';
 import BookingDetail from './pages/BookingDetail';
 import AbandonedCarts from './pages/AbandonedCarts';
-import { SalesCallingCarts, SalesCallingCustomers, SalesRoster, SalesDashboard, SalesIncentiveRegister } from './pages/SalesCalling';
+import { SalesCallingCarts, SalesCallingCustomers, SalesRoster, SalesDashboard, SalesIncentiveRegister, SalesCallingBookingDetail } from './pages/SalesCalling';
 import Featured from './pages/Featured';
 import Marketing from './pages/Marketing';
 import Referrals from './pages/Referrals';
@@ -99,6 +99,7 @@ export default function App() {
         <Route path="/sales-calling/roster" element={<SalesRoster />} />
         <Route path="/sales-calling/dashboard" element={<SalesDashboard />} />
         <Route path="/sales-calling/payouts" element={<SalesIncentiveRegister />} />
+        <Route path="/sales-calling/booking/:id" element={<SalesCallingBookingDetail />} />
         <Route path="/featured" element={<Featured />} />
         <Route path="/marketing" element={<Marketing />} />
         <Route path="/referrals" element={<Referrals />} />

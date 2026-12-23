@@ -181,9 +181,15 @@ export class SalesCallingService {
       // live or it was auto-detected from a booking (flagPossibleConversion
       // below calls this same method), so there's exactly one notification
       // per conversion either way, never zero and never doubled (Saket's
-      // ask, 2026-12-23).
+      // ask, 2026-12-23). Names the guest and deep-links to a booking-
+      // detail view scoped under THIS module's own permission — the real
+      // Bookings module needs 'Bookings' view, which Sales roles
+      // deliberately don't have, so linking there just 403'd silently
+      // (real bug caught 2026-12-23: "clicking it isn't showing anything").
       if (cart.assignedToId) {
-        await this.notifications.notifyStaff(cart.assignedToId, '🎉', `Converted — a guest you called just booked this event.`, '/sales-calling/carts');
+        const guestName = recent?.mainGuest ?? 'a guest';
+        const link = recent ? `/sales-calling/booking/${encodeURIComponent(recent.id)}` : '/sales-calling/carts';
+        await this.notifications.notifyStaff(cart.assignedToId, '🎉', `Converted — ${guestName} just booked this event.`, link);
       }
     }
     // See updateCustomerProfile's comment on why this returns explicitly
@@ -225,9 +231,12 @@ export class SalesCallingService {
         orderBy: { createdAt: 'desc' },
       });
       if (recent) await this.prisma.booking.update({ where: { id: recent.id }, data: { salesAttributedToId: row.assignedToId } });
-      // Same "every conversion notifies exactly once" rule as logCartCall.
+      // Same "every conversion notifies exactly once, names the guest,
+      // links to the scoped booking-detail view" rule as logCartCall.
       if (row.assignedToId) {
-        await this.notifications.notifyStaff(row.assignedToId, '🎉', `Converted — a customer you called just made a paid booking.`, '/sales-calling/customers');
+        const guestName = recent?.mainGuest ?? 'a customer';
+        const link = recent ? `/sales-calling/booking/${encodeURIComponent(recent.id)}` : '/sales-calling/customers';
+        await this.notifications.notifyStaff(row.assignedToId, '🎉', `Converted — ${guestName} just made a paid booking.`, link);
       }
     }
     return { ok: true as const };
@@ -438,5 +447,28 @@ export class SalesCallingService {
         };
       }),
     );
+  }
+
+  /** A lightweight booking-detail view scoped to THIS module's own
+   * permission, not the real Bookings module (which needs its own 'view'
+   * bit Sales roles deliberately don't have — clicking a converted-booking
+   * notification into the real /bookings/:id page just 403'd with nothing
+   * shown, real bug caught 2026-12-23). Only ever resolves a booking that
+   * the sales-calling program itself actually touched (salesAttributedToId
+   * set) — not a backdoor into arbitrary booking data. A scoped Sales
+   * Person may only open their own attributed bookings; a Sales Manager
+   * (callerStaffId undefined) can open any. */
+  async bookingDetailForNotification(bookingId: string, callerStaffId?: string) {
+    const booking = await this.prisma.booking.findUnique({
+      where: { id: bookingId },
+      select: {
+        id: true, createdAt: true, mainGuest: true, whatsapp: true, qty: true, total: true, subtotal: true,
+        commission: true, status: true, salesAttributedToId: true,
+        event: { select: { title: true, slug: true, date: true } },
+      },
+    });
+    if (!booking || !booking.salesAttributedToId) throw new NotFoundException('Booking not found');
+    if (callerStaffId && booking.salesAttributedToId !== callerStaffId) throw new ForbiddenException('Not your booking');
+    return booking;
   }
 }
