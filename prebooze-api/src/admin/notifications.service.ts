@@ -15,18 +15,20 @@ export class NotificationsService {
    * just call-back reminders and possible-conversion alerts) — never the
    * shared admin-wide feed, which has nothing to do with their job and was
    * confusing to see mixed in (real feedback 2026-12-22). A Sales Manager
-   * sees the shared feed PLUS every Sales Person's personal rows too — same
-   * "unrestricted view across the sales team" pattern as everywhere else in
-   * this program (SalesCallingController.scopeOf), so a manager is never
-   * missing an alert their own team already got (2026-12-23 ask: "inform
-   * sales person and managers"). Everyone else (Owner, other admin roles)
-   * keeps seeing only the shared feed, exactly as before. */
+   * sees every Sales Person's personal rows too — same "unrestricted view
+   * across the sales team" pattern as everywhere else in this program
+   * (SalesCallingController.scopeOf) — but NOT the generic shared feed
+   * either (new bookings, KYC approvals, etc. are just as irrelevant to a
+   * Sales Manager's job as they are to a Sales Person's — corrected
+   * 2026-12-23 after an initial version wrongly included it). Everyone
+   * else (Owner, other admin roles) keeps seeing only the shared feed,
+   * exactly as before. */
   async list(staffId?: string, roleName?: string) {
     const where =
       roleName === 'Sales Person'
         ? { staffId }
         : roleName === 'Sales Manager'
-          ? { OR: [{ staffId: null }, { staff: { roleName: 'Sales Person' } }] }
+          ? { staff: { roleName: 'Sales Person' } }
           : { staffId: null };
     return this.prisma.adminNotification.findMany({ where, orderBy: { createdAt: 'desc' }, take: 50 });
   }

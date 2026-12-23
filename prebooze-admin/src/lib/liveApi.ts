@@ -1888,14 +1888,10 @@ export const liveSalesCalling = {
   logCartCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null; force?: boolean }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/call`, { body }),
   reassignCart: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/reassign`, { body: { staffId } }),
-  confirmCartConversion: (id: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/confirm-conversion`, { body: {} }),
-  dismissCartConversion: (id: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/dismiss-conversion`, { body: {} }),
   customers: () => liveFetch<LiveSalesCustomer[]>('/admin/sales-calling/customers'),
   logCustomerCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null; force?: boolean }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/call`, { body }),
   reassignCustomer: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/reassign`, { body: { staffId } }),
-  confirmCustomerConversion: (id: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/confirm-conversion`, { body: {} }),
-  dismissCustomerConversion: (id: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/dismiss-conversion`, { body: {} }),
   updateCustomerProfile: (id: string, patch: { city?: string; gender?: string }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/profile`, { method: 'PATCH', body: patch }),
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),

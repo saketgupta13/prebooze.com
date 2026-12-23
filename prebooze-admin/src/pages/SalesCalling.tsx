@@ -103,22 +103,6 @@ function ReassignControl({ staffOptions, currentId, onReassign, busy }: {
   );
 }
 
-/** A guest this row was called about went ahead and completed a real paid
- * booking without the call outcome ever being flipped to Converted —
- * flagged server-side (SalesCallingService.flagPossibleConversion) the
- * moment the booking lands. Shown to both the owning Sales Person and any
- * Sales Manager (same unrestricted-view pattern as the rest of this page) —
- * confirming stamps the exact same credit a live "Converted" call would. */
-function PendingConversionBanner({ busy, onConfirm, onDismiss }: { busy: boolean; onConfirm: () => void; onDismiss: () => void }) {
-  return (
-    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 6, padding: 8, background: 'rgba(0,200,120,.08)', borderRadius: 6 }}>
-      <span className="tiny" style={{ fontWeight: 600 }}>🎉 Booked after this call — confirm as Converted?</span>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={onConfirm}>{busy ? 'Saving…' : 'Confirm'}</button>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={onDismiss}>Dismiss</button>
-    </div>
-  );
-}
-
 export function SalesCallingCarts() {
   const session = useLiveSession();
   const { token } = session;
@@ -226,29 +210,6 @@ export function SalesCallingCarts() {
     }
   };
 
-  const confirmConversion = async (id: string) => {
-    setBusyId(id);
-    try {
-      await liveSalesCalling.confirmCartConversion(id);
-      load();
-    } catch (e) {
-      setErr(e instanceof LiveApiError ? e.message : 'Failed to confirm');
-    } finally {
-      setBusyId(null);
-    }
-  };
-  const dismissConversion = async (id: string) => {
-    setBusyId(id);
-    try {
-      await liveSalesCalling.dismissCartConversion(id);
-      load();
-    } catch (e) {
-      setErr(e instanceof LiveApiError ? e.message : 'Failed to dismiss');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <div className="stack fade" style={{ maxWidth: 1000 }}>
       <LiveHeaderBar title="Abandoned carts — my queue" session={session} />
@@ -317,9 +278,6 @@ export function SalesCallingCarts() {
               {c.callLogs.length} call{c.callLogs.length > 1 ? 's' : ''} so far — last: {OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
               {c.callLogs[0].note && <div style={{ marginTop: 2 }}>Note: {c.callLogs[0].note}</div>}
             </div>
-          )}
-          {c.pendingConversionConfirm && (
-            <PendingConversionBanner busy={busyId === c.id} onConfirm={() => confirmConversion(c.id)} onDismiss={() => dismissConversion(c.id)} />
           )}
           <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>
@@ -444,29 +402,6 @@ export function SalesCallingCustomers() {
     }
   };
 
-  const confirmConversion = async (id: string) => {
-    setBusyId(id);
-    try {
-      await liveSalesCalling.confirmCustomerConversion(id);
-      load();
-    } catch (e) {
-      setErr(e instanceof LiveApiError ? e.message : 'Failed to confirm');
-    } finally {
-      setBusyId(null);
-    }
-  };
-  const dismissConversion = async (id: string) => {
-    setBusyId(id);
-    try {
-      await liveSalesCalling.dismissCustomerConversion(id);
-      load();
-    } catch (e) {
-      setErr(e instanceof LiveApiError ? e.message : 'Failed to dismiss');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <div className="stack fade" style={{ maxWidth: 1000 }}>
       <LiveHeaderBar title="Customers — my queue" session={session} />
@@ -533,9 +468,6 @@ export function SalesCallingCustomers() {
           )}
           {(!c.user.city || !c.user.gender) && (
             <ProfileFixForm city={c.user.city ?? ''} gender={c.user.gender ?? ''} busy={busyId === c.id} onSave={(city, gender) => saveProfile(c.id, city, gender)} />
-          )}
-          {c.pendingConversionConfirm && (
-            <PendingConversionBanner busy={busyId === c.id} onConfirm={() => confirmConversion(c.id)} onDismiss={() => dismissConversion(c.id)} />
           )}
           <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>

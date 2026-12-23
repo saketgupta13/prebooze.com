@@ -220,69 +220,35 @@ export class SalesCallingService {
   /** Called right after a real paid, confirmed booking is created
    * (BookingsService) — catches the common real-world gap where a guest a
    * Sales Person already called just goes ahead and books on their own,
-   * and nobody tells the sales team (Saket's ask, 2026-12-23). Never
-   * stamps attribution itself — only flags the row + notifies, so a human
-   * still confirms via confirmCartConversion/confirmCustomerConversion
-   * before any credit moves. Fire-and-forget: never blocks the booking
-   * it's attached to. */
+   * and nobody tells the sales team. Originally required a human confirm
+   * click before any credit moved; changed 2026-12-23 (Saket's explicit
+   * follow-up, after a real case — Bhushan Dongre — sat un-converted with
+   * no visible confirmation prompt) to flip straight to Converted itself,
+   * via the exact same logCartCall/logCustomerCall 'converted' path a live
+   * call would use, then just notify both the Sales Person and any Sales
+   * Manager that it happened — informational, not an action needed from
+   * them. Fire-and-forget: never blocks the booking it's attached to. */
   async flagPossibleConversion(userId: string, eventId: string) {
     try {
       const cart = await this.prisma.cart.findFirst({
         where: { userId, eventId, assignedToId: { not: null }, salesStatus: { not: 'Converted' } },
         orderBy: { createdAt: 'desc' },
       });
-      if (cart) {
-        await this.prisma.cart.update({ where: { id: cart.id }, data: { pendingConversionConfirm: true } });
-        if (cart.assignedToId) {
-          await this.notifications.notifyStaff(cart.assignedToId, '🎉', `A guest you called about this event just booked it — confirm the conversion in Sales calling.`);
-        }
+      if (cart?.assignedToId) {
+        await this.logCartCall(cart.id, cart.assignedToId, 'converted', 'Auto-converted: guest booked this event after our call', undefined);
+        await this.notifications.notifyStaff(cart.assignedToId, '🎉', `A guest you called about this event just booked it — automatically marked Converted.`);
       }
 
       const outreach = await this.prisma.customerOutreach.findFirst({
         where: { userId, assignedToId: { not: null }, status: { not: 'Converted' } },
       });
-      if (outreach) {
-        await this.prisma.customerOutreach.update({ where: { id: outreach.id }, data: { pendingConversionConfirm: true } });
-        if (outreach.assignedToId) {
-          await this.notifications.notifyStaff(outreach.assignedToId, '🎉', `A customer you called just made a paid booking — confirm the conversion in Sales calling.`);
-        }
+      if (outreach?.assignedToId) {
+        await this.logCustomerCall(outreach.id, outreach.assignedToId, 'converted', 'Auto-converted: guest made a paid booking after our call', undefined);
+        await this.notifications.notifyStaff(outreach.assignedToId, '🎉', `A customer you called just made a paid booking — automatically marked Converted.`);
       }
     } catch {
-      // Never let a notification/flagging hiccup fail the booking itself.
+      // Never let the auto-conversion/notification path fail the booking itself.
     }
-  }
-
-  /** Human confirms the auto-flagged match is real — runs the exact same
-   * stamp-on-converted path logCartCall's own 'converted' branch does, plus
-   * a CallLog entry so the history reads the same as a normal call (just
-   * with a note explaining it was confirmed from the auto-flag, not dialed
-   * live). Same ownership check as logging any other call. */
-  async confirmCartConversion(cartId: string, loggedByStaffId: string, callerStaffId?: string) {
-    const cart = await this.prisma.cart.findUnique({ where: { id: cartId } });
-    if (!cart) throw new NotFoundException('Cart not found');
-    this.assertOwnsCart(cart, callerStaffId);
-    return this.logCartCall(cartId, loggedByStaffId, 'converted', 'Confirmed: guest booked after our call (auto-detected)', undefined, callerStaffId);
-  }
-
-  async dismissCartConversion(cartId: string, callerStaffId?: string) {
-    const cart = await this.prisma.cart.findUnique({ where: { id: cartId } });
-    if (!cart) throw new NotFoundException('Cart not found');
-    this.assertOwnsCart(cart, callerStaffId);
-    await this.prisma.cart.update({ where: { id: cartId }, data: { pendingConversionConfirm: false } });
-  }
-
-  async confirmCustomerConversion(outreachId: string, loggedByStaffId: string, callerStaffId?: string) {
-    const row = await this.prisma.customerOutreach.findUnique({ where: { id: outreachId } });
-    if (!row) throw new NotFoundException('Customer not found');
-    this.assertOwnsCustomer(row, callerStaffId);
-    return this.logCustomerCall(outreachId, loggedByStaffId, 'converted', 'Confirmed: guest made a paid booking after our call (auto-detected)', undefined, callerStaffId);
-  }
-
-  async dismissCustomerConversion(outreachId: string, callerStaffId?: string) {
-    const row = await this.prisma.customerOutreach.findUnique({ where: { id: outreachId } });
-    if (!row) throw new NotFoundException('Customer not found');
-    this.assertOwnsCustomer(row, callerStaffId);
-    await this.prisma.customerOutreach.update({ where: { id: outreachId }, data: { pendingConversionConfirm: false } });
   }
 
   /** A guest queued with no city on file (see SalesAssignmentService's

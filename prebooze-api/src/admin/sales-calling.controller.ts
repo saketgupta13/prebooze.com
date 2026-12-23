@@ -44,18 +44,6 @@ export class SalesCallingController {
     return this.sales.reassignCart(id, staffId, req.staff.staffId);
   }
 
-  @Post('carts/:id/confirm-conversion')
-  @RequirePermission(MODULE, 'edit')
-  confirmCartConversion(@Param('id') id: string, @Req() req: StaffReq) {
-    return this.sales.confirmCartConversion(id, req.staff.staffId, scopeOf(req));
-  }
-
-  @Post('carts/:id/dismiss-conversion')
-  @RequirePermission(MODULE, 'edit')
-  dismissCartConversion(@Param('id') id: string, @Req() req: StaffReq) {
-    return this.sales.dismissCartConversion(id, scopeOf(req));
-  }
-
   @Get('customers')
   @RequirePermission(MODULE, 'view')
   listCustomers(@Req() req: StaffReq) {
@@ -82,18 +70,6 @@ export class SalesCallingController {
   @RequirePermission(MODULE, 'approve')
   reassignCustomer(@Param('id') id: string, @Body('staffId') staffId: string, @Req() req: StaffReq) {
     return this.sales.reassignCustomer(id, staffId, req.staff.staffId);
-  }
-
-  @Post('customers/:id/confirm-conversion')
-  @RequirePermission(MODULE, 'edit')
-  confirmCustomerConversion(@Param('id') id: string, @Req() req: StaffReq) {
-    return this.sales.confirmCustomerConversion(id, req.staff.staffId, scopeOf(req));
-  }
-
-  @Post('customers/:id/dismiss-conversion')
-  @RequirePermission(MODULE, 'edit')
-  dismissCustomerConversion(@Param('id') id: string, @Req() req: StaffReq) {
-    return this.sales.dismissCustomerConversion(id, scopeOf(req));
   }
 
   @Get('reassignment-log')
