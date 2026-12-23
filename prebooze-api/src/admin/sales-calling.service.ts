@@ -186,6 +186,9 @@ export class SalesCallingService {
         await this.notifications.notifyStaff(cart.assignedToId, '🎉', `Converted — a guest you called just booked this event.`, '/sales-calling/carts');
       }
     }
+    // See updateCustomerProfile's comment on why this returns explicitly
+    // rather than implicitly resolving to undefined.
+    return { ok: true as const };
   }
 
   async logCustomerCall(outreachId: string, loggedByStaffId: string, outcome: string, note: string | undefined, nextFollowUpAt: string | undefined, callerStaffId?: string, force?: boolean) {
@@ -227,6 +230,7 @@ export class SalesCallingService {
         await this.notifications.notifyStaff(row.assignedToId, '🎉', `Converted — a customer you called just made a paid booking.`, '/sales-calling/customers');
       }
     }
+    return { ok: true as const };
   }
 
   /** Called right after a real paid, confirmed booking is created
@@ -287,6 +291,12 @@ export class SalesCallingService {
     if (gender) await this.prisma.user.update({ where: { id: row.userId }, data: { gender } });
     if (patch.lastLoginPlatform) await this.prisma.user.update({ where: { id: row.userId }, data: { lastLoginPlatform: patch.lastLoginPlatform } });
     if (city) await this.prisma.customerOutreach.update({ where: { id: outreachId }, data: { city } });
+    // Explicit return — this handler used to implicitly return undefined,
+    // which sends an empty 200 body; the frontend's res.json() then throws
+    // on the empty body (valid JSON can't be zero bytes) and the UI shows
+    // a generic "Failed to save" even though the write actually succeeded.
+    // Real bug caught 2026-12-23 via the new app-platform dropdown.
+    return { ok: true as const };
   }
 
   /** Manager-only override — the one deliberate exception to "first touch
@@ -304,6 +314,7 @@ export class SalesCallingService {
     await this.prisma.cart.update({ where: { id: cartId }, data: { assignedToId: newStaffId } });
     await this.prisma.user.updateMany({ where: { id: cart.userId }, data: { salesAttributedToId: newStaffId } });
     await this.prisma.salesReassignmentLog.create({ data: { targetType: 'cart', targetId: cartId, fromStaffId: cart.assignedToId, toStaffId: newStaffId, reassignedById } });
+    return { ok: true as const };
   }
 
   async reassignCustomer(outreachId: string, newStaffId: string, reassignedById: string) {
@@ -312,6 +323,7 @@ export class SalesCallingService {
     await this.prisma.customerOutreach.update({ where: { id: outreachId }, data: { assignedToId: newStaffId } });
     await this.prisma.user.updateMany({ where: { id: row.userId }, data: { salesAttributedToId: newStaffId } });
     await this.prisma.salesReassignmentLog.create({ data: { targetType: 'customer', targetId: outreachId, fromStaffId: row.assignedToId, toStaffId: newStaffId, reassignedById } });
+    return { ok: true as const };
   }
 
   /** Audit viewer — most recent reassignments across both queues, newest
