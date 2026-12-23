@@ -62,7 +62,7 @@ export class SalesCallingController {
 
   @Patch('customers/:id/profile')
   @RequirePermission(MODULE, 'edit')
-  updateCustomerProfile(@Param('id') id: string, @Body() body: { city?: string; gender?: string }, @Req() req: StaffReq) {
+  updateCustomerProfile(@Param('id') id: string, @Body() body: { city?: string; gender?: string; lastLoginPlatform?: 'app' | 'web' }, @Req() req: StaffReq) {
     return this.sales.updateCustomerProfile(id, body, scopeOf(req));
   }
 

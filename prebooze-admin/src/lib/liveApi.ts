@@ -1843,7 +1843,7 @@ export interface LiveSalesCart {
 export interface LiveSalesCustomer {
   id: string; userId: string; city: string | null; status: string; callAttempts: number;
   lastCallAt: string | null; nextFollowUpAt: string | null; note: string | null;
-  user: { name: string; phone: string; city: string; gender: string };
+  user: { name: string; phone: string; city: string; gender: string; lastLoginAt: string | null; lastLoginPlatform: string | null };
   assignedTo: { id: string; name: string } | null;
   isStale: boolean;
   pendingConversionConfirm: boolean;
@@ -1892,7 +1892,7 @@ export const liveSalesCalling = {
   logCustomerCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null; force?: boolean }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/call`, { body }),
   reassignCustomer: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/reassign`, { body: { staffId } }),
-  updateCustomerProfile: (id: string, patch: { city?: string; gender?: string }) =>
+  updateCustomerProfile: (id: string, patch: { city?: string; gender?: string; lastLoginPlatform?: 'app' | 'web' }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/profile`, { method: 'PATCH', body: patch }),
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),
   updateStaff: (id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) =>

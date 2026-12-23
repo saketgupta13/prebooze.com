@@ -288,6 +288,35 @@ export function SalesCallingCarts() {
 
 const GENDER_OPTIONS = ['male', 'female', 'other'];
 
+/** "Do they have the app?" — a Sales Person asking this on the call is the
+ * one real way to correct a stale lastLoginPlatform (set once, from the
+ * guest's own last OTP verify, which may well predate installing the app
+ * or may never update again if they always stay on web) — same manual-
+ * override pattern the main Customers directory page already has, just
+ * surfaced here where Sales actually talks to people (Saket's ask,
+ * 2026-12-23). Shown with the real last-login date/platform for context,
+ * not gated behind missing data the way ProfileFixForm is. */
+function AppPlatformControl({ lastLoginAt, lastLoginPlatform, busy, onSave }: {
+  lastLoginAt: string | null; lastLoginPlatform: string | null; busy: boolean; onSave: (platform: 'app' | 'web') => void;
+}) {
+  return (
+    <div className="tiny muted" style={{ marginTop: 6, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span>
+        Last login: {lastLoginAt ? formatDateTime(lastLoginAt) : 'never'} · {lastLoginPlatform === 'app' ? 'App' : lastLoginPlatform === 'web' ? 'Web' : 'unknown'}
+      </span>
+      <span>— has the app?</span>
+      <select
+        className="input chip" style={{ padding: '2px 6px', fontSize: 11, width: 90 }} disabled={busy}
+        value="" onChange={(e) => { if (e.target.value) onSave(e.target.value as 'app' | 'web'); }}
+      >
+        <option value="" disabled>Ask…</option>
+        <option value="app">Yes, app</option>
+        <option value="web">No, web only</option>
+      </select>
+    </div>
+  );
+}
+
 /** City/gender quick-fix — shown inline whenever either is missing on the
  * guest's real profile, not just a note on this row (Saket's "she will
  * call them and update the gender and city" ask, 2026-12-22). Writes
@@ -402,6 +431,18 @@ export function SalesCallingCustomers() {
     }
   };
 
+  const saveAppPlatform = async (id: string, platform: 'app' | 'web') => {
+    setBusyId(id);
+    try {
+      await liveSalesCalling.updateCustomerProfile(id, { lastLoginPlatform: platform });
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to save');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="stack fade" style={{ maxWidth: 1000 }}>
       <LiveHeaderBar title="Customers — my queue" session={session} />
@@ -469,6 +510,7 @@ export function SalesCallingCustomers() {
           {(!c.user.city || !c.user.gender) && (
             <ProfileFixForm city={c.user.city ?? ''} gender={c.user.gender ?? ''} busy={busyId === c.id} onSave={(city, gender) => saveProfile(c.id, city, gender)} />
           )}
+          <AppPlatformControl lastLoginAt={c.user.lastLoginAt} lastLoginPlatform={c.user.lastLoginPlatform} busy={busyId === c.id} onSave={(platform) => saveAppPlatform(c.id, platform)} />
           <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>
       ))}

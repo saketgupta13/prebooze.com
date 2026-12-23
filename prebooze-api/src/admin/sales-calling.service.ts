@@ -103,7 +103,7 @@ export class SalesCallingService {
     const rows = await this.prisma.customerOutreach.findMany({
       where: staffId ? { assignedToId: staffId } : undefined,
       include: {
-        user: { select: { name: true, phone: true, city: true, gender: true } },
+        user: { select: { name: true, phone: true, city: true, gender: true, lastLoginAt: true, lastLoginPlatform: true } },
         assignedTo: { select: { id: true, name: true } },
         callLogs: { orderBy: { calledAt: 'desc' } },
       },
@@ -268,8 +268,15 @@ export class SalesCallingService {
    * phone) and fills it in here. Writes straight to the real User profile,
    * not just this row's denormalized copy, so it's the actual fix, not a
    * local-only note. Same ownership check as logging a call — a Sales
-   * Person can only edit their own assigned customers. */
-  async updateCustomerProfile(outreachId: string, patch: { city?: string; gender?: string }, callerStaffId?: string) {
+   * Person can only edit their own assigned customers.
+   *
+   * lastLoginPlatform follows the exact same manual-override pattern
+   * CustomersService.update already uses for the main Customers directory
+   * (Saket's ask, 2026-12-23) — asking "do you have the app?" on the call
+   * is the one way to correct a stale lastLoginPlatform for a guest who
+   * genuinely has the app but last verified OTP on web (or vice versa);
+   * the next real OTP verify from either surface still overwrites it. */
+  async updateCustomerProfile(outreachId: string, patch: { city?: string; gender?: string; lastLoginPlatform?: 'app' | 'web' }, callerStaffId?: string) {
     const row = await this.prisma.customerOutreach.findUnique({ where: { id: outreachId } });
     if (!row) throw new NotFoundException('Customer not found');
     this.assertOwnsCustomer(row, callerStaffId);
@@ -278,6 +285,7 @@ export class SalesCallingService {
     const gender = patch.gender?.trim();
     if (city) await this.prisma.user.update({ where: { id: row.userId }, data: { city } });
     if (gender) await this.prisma.user.update({ where: { id: row.userId }, data: { gender } });
+    if (patch.lastLoginPlatform) await this.prisma.user.update({ where: { id: row.userId }, data: { lastLoginPlatform: patch.lastLoginPlatform } });
     if (city) await this.prisma.customerOutreach.update({ where: { id: outreachId }, data: { city } });
   }
 
