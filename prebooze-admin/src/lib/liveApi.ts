@@ -1827,7 +1827,7 @@ export const liveCarts = {
 // ---------- Sales-calling program (Sales Person/Sales Manager queues) ----------
 // One shared outcome vocabulary for both sales-calling queues — see
 // sales-calling.service.ts's own SALES_CALL_OUTCOMES comment.
-export const SALES_CALL_OUTCOMES = ['no_answer', 'interested', 'not_interested', 'will_book', 'converted', 'unreachable'] as const;
+export const SALES_CALL_OUTCOMES = ['no_answer', 'calling_done', 'interested', 'not_interested', 'will_book', 'converted', 'unreachable'] as const;
 export interface LiveCallLog { id: string; staffId: string; outcome: string; note: string | null; calledAt: string; }
 export interface LiveSalesCart {
   id: string; userId: string; eventId: string; total: number; createdAt: string;
@@ -1837,6 +1837,7 @@ export interface LiveSalesCart {
   contactedAt: string | null; followUpOutcome: string | null; followUpNote: string | null; nextFollowUpAt: string | null; salesStatus: string;
   eventIsLive: boolean;
   isStale: boolean;
+  pendingConversionConfirm: boolean;
   callLogs: LiveCallLog[];
 }
 export interface LiveSalesCustomer {
@@ -1845,6 +1846,7 @@ export interface LiveSalesCustomer {
   user: { name: string; phone: string; city: string; gender: string };
   assignedTo: { id: string; name: string } | null;
   isStale: boolean;
+  pendingConversionConfirm: boolean;
   callLogs: LiveCallLog[];
 }
 export interface LiveReassignmentLog {
@@ -1886,10 +1888,14 @@ export const liveSalesCalling = {
   logCartCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null; force?: boolean }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/call`, { body }),
   reassignCart: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/reassign`, { body: { staffId } }),
+  confirmCartConversion: (id: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/confirm-conversion`, { body: {} }),
+  dismissCartConversion: (id: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/carts/${id}/dismiss-conversion`, { body: {} }),
   customers: () => liveFetch<LiveSalesCustomer[]>('/admin/sales-calling/customers'),
   logCustomerCall: (id: string, body: { outcome: string; note?: string; nextFollowUpAt?: string | null; force?: boolean }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/call`, { body }),
   reassignCustomer: (id: string, staffId: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/reassign`, { body: { staffId } }),
+  confirmCustomerConversion: (id: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/confirm-conversion`, { body: {} }),
+  dismissCustomerConversion: (id: string) => liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/dismiss-conversion`, { body: {} }),
   updateCustomerProfile: (id: string, patch: { city?: string; gender?: string }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/profile`, { method: 'PATCH', body: patch }),
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),

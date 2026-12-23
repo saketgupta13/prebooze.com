@@ -13,7 +13,7 @@ import { Phone } from 'lucide-react';
 // status of abandoned cart and customers" ask, 2026-12-22) — a call logged
 // from either page lands in the exact same bucket, same labels, same tabs.
 const OUTCOME_LABELS: Record<string, string> = {
-  no_answer: 'No answer', interested: 'Interested', not_interested: 'Not interested',
+  no_answer: 'No answer (Attempted)', calling_done: 'Calling done (Contacted)', interested: 'Interested', not_interested: 'Not interested',
   will_book: 'Will book', converted: 'Converted', unreachable: 'Unreachable',
 };
 const STATUS_TABS = ['All', 'New', 'Contacted', 'Interested', 'Converted', 'Not interested', 'Unreachable'];
@@ -103,6 +103,22 @@ function ReassignControl({ staffOptions, currentId, onReassign, busy }: {
   );
 }
 
+/** A guest this row was called about went ahead and completed a real paid
+ * booking without the call outcome ever being flipped to Converted —
+ * flagged server-side (SalesCallingService.flagPossibleConversion) the
+ * moment the booking lands. Shown to both the owning Sales Person and any
+ * Sales Manager (same unrestricted-view pattern as the rest of this page) —
+ * confirming stamps the exact same credit a live "Converted" call would. */
+function PendingConversionBanner({ busy, onConfirm, onDismiss }: { busy: boolean; onConfirm: () => void; onDismiss: () => void }) {
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 6, padding: 8, background: 'rgba(0,200,120,.08)', borderRadius: 6 }}>
+      <span className="tiny" style={{ fontWeight: 600 }}>🎉 Booked after this call — confirm as Converted?</span>
+      <button type="button" className="btn btn-sm" disabled={busy} onClick={onConfirm}>{busy ? 'Saving…' : 'Confirm'}</button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={onDismiss}>Dismiss</button>
+    </div>
+  );
+}
+
 export function SalesCallingCarts() {
   const session = useLiveSession();
   const { token } = session;
@@ -127,6 +143,19 @@ export function SalesCallingCarts() {
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
   useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
+  // A conversion someone ELSE confirms (a Sales Manager, or a second call
+  // landing the sale) never reaches this browser tab on its own — this
+  // page had no live-update channel, so "This month: 0/50" could sit stale
+  // for hours after a real booking credited (real complaint, 2026-12-23).
+  // A light poll is simpler than standing up a websocket for a 2-person
+  // team; 60s keeps the progress banner and any pending-conversion flags
+  // honest without hammering the API.
+  useEffect(() => {
+    if (!token) return;
+    const id = setInterval(load, 60000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   const gate = useLiveGate('Sales calling — carts', session);
   if (gate) return gate;
@@ -192,6 +221,29 @@ export function SalesCallingCarts() {
       load();
     } catch (e) {
       setErr(e instanceof LiveApiError ? e.message : 'Failed to reassign');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const confirmConversion = async (id: string) => {
+    setBusyId(id);
+    try {
+      await liveSalesCalling.confirmCartConversion(id);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to confirm');
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const dismissConversion = async (id: string) => {
+    setBusyId(id);
+    try {
+      await liveSalesCalling.dismissCartConversion(id);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to dismiss');
     } finally {
       setBusyId(null);
     }
@@ -266,6 +318,9 @@ export function SalesCallingCarts() {
               {c.callLogs[0].note && <div style={{ marginTop: 2 }}>Note: {c.callLogs[0].note}</div>}
             </div>
           )}
+          {c.pendingConversionConfirm && (
+            <PendingConversionBanner busy={busyId === c.id} onConfirm={() => confirmConversion(c.id)} onDismiss={() => dismissConversion(c.id)} />
+          )}
           <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>
       ))}
@@ -326,6 +381,14 @@ export function SalesCallingCustomers() {
     liveSalesIncentive.myProgress().then(setMyProgress).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
+  // Same staleness fix as the carts queue's own copy of this effect — see
+  // its comment.
+  useEffect(() => {
+    if (!token) return;
+    const id = setInterval(load, 60000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
   useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
 
   const gate = useLiveGate('Sales calling — customers', session);
@@ -376,6 +439,29 @@ export function SalesCallingCustomers() {
       load();
     } catch (e) {
       setErr(e instanceof LiveApiError ? e.message : 'Failed to save profile');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const confirmConversion = async (id: string) => {
+    setBusyId(id);
+    try {
+      await liveSalesCalling.confirmCustomerConversion(id);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to confirm');
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const dismissConversion = async (id: string) => {
+    setBusyId(id);
+    try {
+      await liveSalesCalling.dismissCustomerConversion(id);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to dismiss');
     } finally {
       setBusyId(null);
     }
@@ -447,6 +533,9 @@ export function SalesCallingCustomers() {
           )}
           {(!c.user.city || !c.user.gender) && (
             <ProfileFixForm city={c.user.city ?? ''} gender={c.user.gender ?? ''} busy={busyId === c.id} onSave={(city, gender) => saveProfile(c.id, city, gender)} />
+          )}
+          {c.pendingConversionConfirm && (
+            <PendingConversionBanner busy={busyId === c.id} onConfirm={() => confirmConversion(c.id)} onDismiss={() => dismissConversion(c.id)} />
           )}
           <CallLogForm busy={busyId === c.id} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>

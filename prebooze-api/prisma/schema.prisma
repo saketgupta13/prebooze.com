@@ -2155,6 +2155,20 @@ model Cart {
   // reusing a stale "already reminded" flag from an earlier callback.
   reminderSentAt DateTime?
 
+  // Set by BookingsService the moment a guest with an open (non-terminal)
+  // call on this exact cart's event actually completes a real paid booking
+  // for it, WITHOUT the Sales Person having logged "Converted" themselves —
+  // the common real-world gap where the sale closes on its own and nobody
+  // tells the sales team (Saket's ask, 2026-12-23). Surfaces a confirm/
+  // dismiss banner on this row (both the owning Sales Person and any Sales
+  // Manager can see and act on it, same unrestricted-view pattern as
+  // everywhere else here) plus a personal notification to the Sales
+  // Person. Confirming runs the exact same stamp-on-converted path as
+  // logging the call normally would; dismissing just clears this flag
+  // without touching salesStatus/attribution — e.g. the guest booked
+  // through someone else entirely.
+  pendingConversionConfirm Boolean @default(false)
+
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 }
@@ -2192,6 +2206,11 @@ model CustomerOutreach {
   note           String?
   // Same reset-on-new-callback convention as Cart.reminderSentAt.
   reminderSentAt DateTime?
+
+  // Same "booked without a logged Converted call" gap as Cart's own field
+  // of the same name — here, any paid confirmed booking at all by this
+  // user (not scoped to one event, since this queue isn't either).
+  pendingConversionConfirm Boolean @default(false)
 
   callLogs CallLog[]
 

@@ -27,6 +27,7 @@ import { PushService } from '../notifications/push';
 import { GuestNotificationsService } from '../notifications/guest-notifications';
 import { MetaConversionsService } from '../meta/meta-conversions.service';
 import { LeadsService } from '../admin/leads.service';
+import { SalesCallingService } from '../admin/sales-calling.service';
 import { getGatewayAndMethod, calculateGatewayFee, getGatewayFeeLostOnRefund, type PaymentMethod } from '../payments/gateway-fee';
 import { computeGst } from '../common/gst';
 import { computePayoutBreakdown } from '../common/payout-breakdown';
@@ -94,7 +95,7 @@ export class BookingsService {
   constructor(
     private prisma: PrismaService,
     private holds: HoldsService,
-    
+    private salesCalling: SalesCallingService,
     private phonepe: PhonePeService,
     private jwt: JwtService,
     private wa: WhatsappService,
@@ -1163,6 +1164,7 @@ export class BookingsService {
     }, ticketPdf ? [{ filename: `prebooze-ticket-${id.replace(/[^\w-]/g, '')}.pdf`, content: ticketPdf.toString('base64') }] : undefined).catch(() => {});
     await this.notifyOrg(event, 'booking', `New booking: ${input.mainGuest.trim()} · ${qty} ticket${qty > 1 ? 's' : ''} · ${event.title}`, `/bookings/${encodeURIComponent(id)}`);
     await this.maybeNudgeProfileReward(userId, event.title).catch(() => {});
+    if (subtotal > 0) this.salesCalling.flagPossibleConversion(userId, event.id).catch(() => {});
 
     // ---- invoice: GST (real GSTIN activated 2026-09-21) on the booking fee
     // only — see priceHold()'s own doc comment. gstPct/bookingGst are both 0
@@ -1459,6 +1461,7 @@ export class BookingsService {
       }, ticketPdf ? [{ filename: `prebooze-ticket-${id.replace(/[^\w-]/g, '')}.pdf`, content: ticketPdf.toString('base64') }] : undefined).catch(() => {});
     }
     await this.maybeNudgeProfileReward(buyer.id, event.title).catch(() => {});
+    if (subtotal > 0) this.salesCalling.flagPossibleConversion(buyer.id, event.id).catch(() => {});
     return this.prisma.booking.findUniqueOrThrow({ where: { id }, include: { event: { include: { venue: true, organizer: true } } } });
   }
 
@@ -1613,6 +1616,7 @@ export class BookingsService {
     }
 
     await this.sendOfflineBookingConfirmation(booking, event, guest, input.guestName.trim(), qty, total, id, false);
+    if (subtotal > 0) this.salesCalling.flagPossibleConversion(guest.id, event.id).catch(() => {});
     return this.prisma.booking.findUniqueOrThrow({ where: { id }, include: { event: { include: { venue: true, organizer: true } } } });
   }
 
@@ -1908,6 +1912,7 @@ export class BookingsService {
       }).catch(() => {});
     }
     await this.sendOfflineBookingConfirmation(booking, event, guestUser, payload.mainGuest, qty, total, id);
+    if (subtotal > 0) this.salesCalling.flagPossibleConversion(cart.userId, event.id).catch(() => {});
   }
 
   /** Shared confirmation send for both offline modes — identical shape to

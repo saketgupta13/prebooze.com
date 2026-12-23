@@ -20,12 +20,15 @@ import { OrgNotificationsService } from '../notifications/org-notifications';
 import { PushService } from '../notifications/push';
 import { OrgAccessService } from '../organizer/org-access.service';
 import { GuestNotificationsService } from '../notifications/guest-notifications';
+import { SalesCallingService } from '../admin/sales-calling.service';
+import { SalesAssignmentService } from '../admin/sales-assignment.service';
+import { SalesIncentiveService } from '../admin/sales-incentive.service';
 
 // JwtModule is registered `global: true` in AuthModule, so JwtService is
 // already available here without importing it again (see kyc.module.ts).
 @Module({
   controllers: [BookingsController, AdminBookingsController],
-  providers: [BookingsService, HoldsService, RazorpayService, PhonePeService, WhatsappService, EmailService, redisProvider, JwtAuthGuard, StaffAuthGuard, PermissionGuard, NotificationsService, InvoicesService, StaffAlertsService, WalletService, MetaConversionsService, LeadsService, OrgNotificationsService, PushService, OrgAccessService, GuestNotificationsService],
+  providers: [BookingsService, HoldsService, RazorpayService, PhonePeService, WhatsappService, EmailService, redisProvider, JwtAuthGuard, StaffAuthGuard, PermissionGuard, NotificationsService, InvoicesService, StaffAlertsService, WalletService, MetaConversionsService, LeadsService, OrgNotificationsService, PushService, OrgAccessService, GuestNotificationsService, SalesCallingService, SalesAssignmentService, SalesIncentiveService],
   // RazorpayWebhookController (SubscriptionsModule) calls
   // BookingsService.reconcilePayment for the payment.captured fallback.
   exports: [BookingsService],
