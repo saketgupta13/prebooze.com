@@ -99,7 +99,7 @@ export class SalesIncentiveService {
     const bookings = await this.prisma.booking.findMany({
       where: { salesAttributedToId: staffId, status: 'confirmed', subtotal: { gt: 0 }, createdAt: { gte: monthStart(monthRef), lt: monthEnd(monthRef) } },
       select: {
-        id: true, createdAt: true, total: true, commission: true, mainGuest: true,
+        id: true, createdAt: true, total: true, commission: true, mainGuest: true, whatsapp: true,
         event: { select: { title: true, commission: true } },
       },
       orderBy: { createdAt: 'asc' },

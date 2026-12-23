@@ -1879,7 +1879,7 @@ export interface LiveIncentiveMonth {
   paidOut: boolean; paidUtr: string | null; paidAt: string | null;
 }
 export interface LiveIncentiveBooking {
-  id: string; createdAt: string; total: number; commission: number; mainGuest: string;
+  id: string; createdAt: string; total: number; commission: number; mainGuest: string; whatsapp: string;
   event: { title: string; commission: number | null };
   eligible: boolean; incentiveRate: number;
 }

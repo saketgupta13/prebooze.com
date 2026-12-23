@@ -177,6 +177,14 @@ export class SalesCallingService {
         orderBy: { createdAt: 'desc' },
       });
       if (recent) await this.prisma.booking.update({ where: { id: recent.id }, data: { salesAttributedToId: cart.assignedToId } });
+      // Every conversion notifies — whether a Sales Person just logged it
+      // live or it was auto-detected from a booking (flagPossibleConversion
+      // below calls this same method), so there's exactly one notification
+      // per conversion either way, never zero and never doubled (Saket's
+      // ask, 2026-12-23).
+      if (cart.assignedToId) {
+        await this.notifications.notifyStaff(cart.assignedToId, '🎉', `Converted — a guest you called just booked this event.`, '/sales-calling/carts');
+      }
     }
   }
 
@@ -214,6 +222,10 @@ export class SalesCallingService {
         orderBy: { createdAt: 'desc' },
       });
       if (recent) await this.prisma.booking.update({ where: { id: recent.id }, data: { salesAttributedToId: row.assignedToId } });
+      // Same "every conversion notifies exactly once" rule as logCartCall.
+      if (row.assignedToId) {
+        await this.notifications.notifyStaff(row.assignedToId, '🎉', `Converted — a customer you called just made a paid booking.`, '/sales-calling/customers');
+      }
     }
   }
 
@@ -225,9 +237,10 @@ export class SalesCallingService {
    * follow-up, after a real case — Bhushan Dongre — sat un-converted with
    * no visible confirmation prompt) to flip straight to Converted itself,
    * via the exact same logCartCall/logCustomerCall 'converted' path a live
-   * call would use, then just notify both the Sales Person and any Sales
-   * Manager that it happened — informational, not an action needed from
-   * them. Fire-and-forget: never blocks the booking it's attached to. */
+   * call would use — that path's own notifyStaff call covers telling the
+   * Sales Person (and, via NotificationsService.list's role branch, any
+   * Sales Manager) too, so nothing extra is needed here. Fire-and-forget:
+   * never blocks the booking it's attached to. */
   async flagPossibleConversion(userId: string, eventId: string) {
     try {
       const cart = await this.prisma.cart.findFirst({
@@ -236,7 +249,6 @@ export class SalesCallingService {
       });
       if (cart?.assignedToId) {
         await this.logCartCall(cart.id, cart.assignedToId, 'converted', 'Auto-converted: guest booked this event after our call', undefined);
-        await this.notifications.notifyStaff(cart.assignedToId, '🎉', `A guest you called about this event just booked it — automatically marked Converted.`);
       }
 
       const outreach = await this.prisma.customerOutreach.findFirst({
@@ -244,7 +256,6 @@ export class SalesCallingService {
       });
       if (outreach?.assignedToId) {
         await this.logCustomerCall(outreach.id, outreach.assignedToId, 'converted', 'Auto-converted: guest made a paid booking after our call', undefined);
-        await this.notifications.notifyStaff(outreach.assignedToId, '🎉', `A customer you called just made a paid booking — automatically marked Converted.`);
       }
     } catch {
       // Never let the auto-conversion/notification path fail the booking itself.

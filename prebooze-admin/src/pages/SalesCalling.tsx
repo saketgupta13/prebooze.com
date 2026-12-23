@@ -703,8 +703,9 @@ function MonthBookingsList({ staffId, month }: { staffId: string; month: string 
 
   return (
     <div className="tblwrap" style={{ marginTop: 6 }}>
-      <div className="thead" style={{ minWidth: 500 }}>
+      <div className="thead" style={{ minWidth: 650 }}>
         <span style={{ flex: 0.6 }}>#</span>
+        <span style={{ flex: 1.6 }}>Booked by</span>
         <span style={{ flex: 2 }}>Event</span>
         <span style={{ flex: 1 }}>Date</span>
         <span style={{ flex: 1 }}>Total</span>
@@ -712,8 +713,9 @@ function MonthBookingsList({ staffId, month }: { staffId: string; month: string 
         <span style={{ flex: 1 }}>Incentive?</span>
       </div>
       {bookings.map((b, i) => (
-        <div key={b.id} className="trow" style={{ minWidth: 500 }}>
+        <div key={b.id} className="trow" style={{ minWidth: 650 }}>
           <span style={{ flex: 0.6 }} className="muted">{i + 1}</span>
+          <span style={{ flex: 1.6 }}>{b.mainGuest || 'Unnamed'}<span className="tiny muted" style={{ display: 'block' }}>{b.whatsapp}</span></span>
           <span style={{ flex: 2 }}>{b.event.title}</span>
           <span style={{ flex: 1 }} className="muted">{new Date(b.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
           <span style={{ flex: 1 }}>₹{b.total.toLocaleString('en-IN')}</span>
