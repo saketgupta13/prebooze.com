@@ -118,6 +118,7 @@ export function SalesCallingCarts() {
   const [allRows, setAllRows] = useState<LiveSalesCart[]>([]);
   const [staffOptions, setStaffOptions] = useState<LiveSalesStaff[]>([]);
   const [myName, setMyName] = useState('');
+  const [myRole, setMyRole] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -135,7 +136,7 @@ export function SalesCallingCarts() {
     liveSalesIncentive.myProgress().then(setMyProgress).catch(() => {});
   };
   useEffect(() => { if (token) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [token]);
-  useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
+  useEffect(() => { if (token) liveMe.get().then((m) => { setMyName(m.name); setMyRole(m.roleName); }).catch(() => {}); }, [token]);
   // A conversion someone ELSE confirms (a Sales Manager, or a second call
   // landing the sale) never reaches this browser tab on its own — this
   // page had no live-update channel, so "This month: 0/50" could sit stale
@@ -228,6 +229,27 @@ export function SalesCallingCarts() {
     }
   };
 
+  // Self-service version of the Manager's "split their backlog now" — a
+  // Sales Person can offload their OWN overload to the rest of the team
+  // without needing a Manager to do it for them (Saket's ask, 2026-12-27).
+  // Moves BOTH carts and customers in one call (same underlying
+  // redistributeStaffBacklog), even though this button only lives on the
+  // Carts page — the result message says so explicitly to avoid confusion.
+  const [myBacklogResult, setMyBacklogResult] = useState('');
+  const splitMyBacklog = async () => {
+    if (!window.confirm('Move your current open abandoned carts and customers to the rest of the team covering your city? This can\'t be undone.')) return;
+    setLoading(true);
+    try {
+      const { carts, customers } = await liveSalesCalling.redistributeMyBacklog();
+      setMyBacklogResult(`Moved ${carts} cart(s) and ${customers} customer(s) to your teammates.`);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to split backlog');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="stack fade" style={{ maxWidth: 1000 }}>
       <LiveHeaderBar title="Abandoned carts — my queue" session={session} />
@@ -243,6 +265,13 @@ export function SalesCallingCarts() {
           <Tag label={`${myProgress.qualifyingBookings} / ${myProgress.targetAtComputation} paid bookings`} cls={myProgress.qualifyingBookings >= myProgress.targetAtComputation ? 'tag-green' : 'tag-amber'} />
           {myProgress.qualifyingBookings < myProgress.targetAtComputation && <span className="tiny muted">{myProgress.targetAtComputation - myProgress.qualifyingBookings} to go for incentive</span>}
           {myProgress.incentiveAmount > 0 && <Tag label={`₹${myProgress.incentiveAmount.toLocaleString('en-IN')} earned so far`} cls="tag-green" />}
+        </div>
+      )}
+      {myRole === 'Sales Person' && (
+        <div className="card" style={{ padding: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="tiny muted">Feeling overloaded?</span>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={loading} onClick={splitMyBacklog}>Split my backlog with the team</button>
+          {myBacklogResult && <span className="tiny muted">{myBacklogResult}</span>}
         </div>
       )}
 
@@ -377,6 +406,7 @@ export function SalesCallingCustomers() {
   const [rows, setRows] = useState<LiveSalesCustomer[]>([]);
   const [staffOptions, setStaffOptions] = useState<LiveSalesStaff[]>([]);
   const [myName, setMyName] = useState('');
+  const [myRole, setMyRole] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -401,7 +431,7 @@ export function SalesCallingCustomers() {
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
-  useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
+  useEffect(() => { if (token) liveMe.get().then((m) => { setMyName(m.name); setMyRole(m.roleName); }).catch(() => {}); }, [token]);
 
   const gate = useLiveGate('Sales calling — customers', session);
   if (gate) return gate;
@@ -469,6 +499,24 @@ export function SalesCallingCustomers() {
     }
   };
 
+  // Same self-service split as the Carts page's own copy — see its
+  // comment. Lives here too so it's reachable from whichever queue page a
+  // Sales Person happens to have open.
+  const [myBacklogResult, setMyBacklogResult] = useState('');
+  const splitMyBacklog = async () => {
+    if (!window.confirm('Move your current open abandoned carts and customers to the rest of the team covering your city? This can\'t be undone.')) return;
+    setLoading(true);
+    try {
+      const { carts, customers } = await liveSalesCalling.redistributeMyBacklog();
+      setMyBacklogResult(`Moved ${carts} cart(s) and ${customers} customer(s) to your teammates.`);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to split backlog');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="stack fade" style={{ maxWidth: 1000 }}>
       <LiveHeaderBar title="Customers — my queue" session={session} />
@@ -484,6 +532,13 @@ export function SalesCallingCustomers() {
           <Tag label={`${myProgress.qualifyingBookings} / ${myProgress.targetAtComputation} paid bookings`} cls={myProgress.qualifyingBookings >= myProgress.targetAtComputation ? 'tag-green' : 'tag-amber'} />
           {myProgress.qualifyingBookings < myProgress.targetAtComputation && <span className="tiny muted">{myProgress.targetAtComputation - myProgress.qualifyingBookings} to go for incentive</span>}
           {myProgress.incentiveAmount > 0 && <Tag label={`₹${myProgress.incentiveAmount.toLocaleString('en-IN')} earned so far`} cls="tag-green" />}
+        </div>
+      )}
+      {myRole === 'Sales Person' && (
+        <div className="card" style={{ padding: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="tiny muted">Feeling overloaded?</span>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={loading} onClick={splitMyBacklog}>Split my backlog with the team</button>
+          {myBacklogResult && <span className="tiny muted">{myBacklogResult}</span>}
         </div>
       )}
 

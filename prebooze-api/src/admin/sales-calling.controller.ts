@@ -34,6 +34,19 @@ export class SalesCallingController {
     return this.sales.bookingDetailForNotification(decodeURIComponent(id), scopeOf(req));
   }
 
+  /** Self-service version of the Manager-only staff/:id/redistribute
+   * below — a Sales Person can offload their OWN open backlog to the rest
+   * of the team if they're overloaded, but (unlike the Manager route)
+   * can't touch anyone else's queue: always acts on the caller's own
+   * staffId, 'edit' permission only, never takes an :id param (Saket's
+   * ask, 2026-12-27 — explicitly scoped narrower than full Manager
+   * access). */
+  @Post('me/redistribute')
+  @RequirePermission(MODULE, 'edit')
+  redistributeMyBacklog(@Req() req: StaffReq) {
+    return this.sales.redistributeStaffBacklog(req.staff.staffId);
+  }
+
   @Post('carts/:id/call')
   @RequirePermission(MODULE, 'edit')
   logCartCall(

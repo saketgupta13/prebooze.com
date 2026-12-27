@@ -1904,6 +1904,7 @@ export const liveSalesCalling = {
   updateStaff: (id: string, patch: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) =>
     liveFetch<LiveSalesStaff>(`/admin/sales-calling/staff/${id}`, { method: 'PATCH', body: patch }),
   redistributeStaffBacklog: (id: string) => liveFetch<{ carts: number; customers: number }>(`/admin/sales-calling/staff/${id}/redistribute`, { body: {} }),
+  redistributeMyBacklog: () => liveFetch<{ carts: number; customers: number }>('/admin/sales-calling/me/redistribute', { body: {} }),
   dashboard: (month?: string) => liveFetch<LiveSalesDashboardRow[]>(`/admin/sales-calling/dashboard${month ? `?month=${encodeURIComponent(month)}` : ''}`),
   reassignmentLog: () => liveFetch<LiveReassignmentLog[]>('/admin/sales-calling/reassignment-log'),
   getSettings: () => liveFetch<LiveSalesSettings>('/admin/sales-calling/settings'),
