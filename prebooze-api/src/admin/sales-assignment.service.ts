@@ -50,7 +50,7 @@ export class SalesAssignmentService {
    * redistributeStaffBacklog) force items away from one specific person
    * even while they're still active — otherwise rotation could just hand
    * the item straight back to them. */
-  private async eligibleStaffForCity(city: string, queueType: 'cart' | 'customer', excludeStaffId?: string) {
+  async eligibleStaffForCity(city: string, queueType: 'cart' | 'customer', excludeStaffId?: string) {
     const candidates = await this.prisma.staff.findMany({
       where: { salesActive: true, roleName: 'Sales Person' },
       select: { id: true, salesCities: true, salesQueues: true },
@@ -197,6 +197,66 @@ export class SalesAssignmentService {
     }
 
     return { carts: cartsMoved, customers: customersMoved };
+  }
+
+  /** A real even split of EVERY open item currently held by anyone
+   * eligible for a city's queue — not just moving one person's backlog
+   * away (redistributeStaffBacklog above), but pooling everything already
+   * assigned across that whole eligible group and re-dealing it evenly,
+   * including whoever already held a share of it (Saket's ask,
+   * 2026-12-27: "if we have 90 customers [and] 3 [people], all 3 get 30",
+   * confirmed to cover "old AND new data" together — not a city-string
+   * filter, since Cart.user.city/CustomerOutreach.city are both too messy
+   * in practice (free text, many blank/null, casing/typo variants) to
+   * trust for picking WHICH rows belong to this city. Instead: whoever is
+   * currently assigned to one of the people eligible for (city, queueType)
+   * is, by definition, that city's pool — trusting the assignment that
+   * already happened rather than re-deriving it from unreliable text.
+   * Existing "first touch" attribution still moves with the item, same as
+   * every other reassignment path here — this is a deliberate, one-off
+   * Manager action, not a change to the ongoing rotation rule. Round-
+   * robins in createdAt order so the split is as even as integer division
+   * allows (every eligible person gets floor or ceil of the total, never
+   * a lopsided split from reassigning in id/random order). */
+  async rebalanceCityQueue(city: string, queueType: 'cart' | 'customer'): Promise<{ moved: number; perStaff: Record<string, number> }> {
+    const eligible = await this.eligibleStaffForCity(city, queueType);
+    if (eligible.length === 0) return { moved: 0, perStaff: {} };
+    const ids = eligible.map((s) => s.id);
+    const perStaff: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+
+    if (queueType === 'cart') {
+      const openCarts = await this.prisma.cart.findMany({
+        where: { followUpOutcome: null, assignedToId: { in: ids } },
+        select: { id: true, userId: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      let moved = 0;
+      for (let i = 0; i < openCarts.length; i++) {
+        const cart = openCarts[i];
+        const next = ids[i % ids.length];
+        await this.prisma.cart.update({ where: { id: cart.id }, data: { assignedToId: next } });
+        await this.prisma.user.updateMany({ where: { id: cart.userId }, data: { salesAttributedToId: next } });
+        perStaff[next]++;
+        moved++;
+      }
+      return { moved, perStaff };
+    }
+
+    const openCustomers = await this.prisma.customerOutreach.findMany({
+      where: { status: { notIn: ['Converted', 'Not interested', 'Unreachable'] }, assignedToId: { in: ids } },
+      select: { id: true, userId: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    let moved = 0;
+    for (let i = 0; i < openCustomers.length; i++) {
+      const row = openCustomers[i];
+      const next = ids[i % ids.length];
+      await this.prisma.customerOutreach.update({ where: { id: row.id }, data: { assignedToId: next } });
+      await this.prisma.user.updateMany({ where: { id: row.userId }, data: { salesAttributedToId: next } });
+      perStaff[next]++;
+      moved++;
+    }
+    return { moved, perStaff };
   }
 
   /** Cron entry point — same "abandoned" definition CartsService.

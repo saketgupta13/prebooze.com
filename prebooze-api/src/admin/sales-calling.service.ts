@@ -368,6 +368,15 @@ export class SalesCallingService {
     return this.assignment.redistributeStaffBacklog(id);
   }
 
+  /** The actual "share old data too, evenly" action — see
+   * SalesAssignmentService.rebalanceCityQueue's own comment for why this
+   * pools by current assignment rather than a city text field. */
+  async rebalanceCityQueue(city: string, queueType: 'cart' | 'customer') {
+    if (!city?.trim()) throw new BadRequestException('city is required');
+    if (queueType !== 'cart' && queueType !== 'customer') throw new BadRequestException('queueType must be "cart" or "customer"');
+    return this.assignment.rebalanceCityQueue(city.trim(), queueType);
+  }
+
   async updateSalesStaff(id: string, patch: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) {
     const staff = await this.prisma.staff.findUnique({ where: { id } });
     if (!staff) throw new NotFoundException('Staff not found');

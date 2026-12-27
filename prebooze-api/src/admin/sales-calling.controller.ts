@@ -118,6 +118,15 @@ export class SalesCallingController {
     return this.sales.redistributeStaffBacklog(id);
   }
 
+  /** "Share old data too, evenly" — Manager-only, pools and re-deals
+   * every open item across everyone currently eligible for that city's
+   * queue, not just moving one person's share away. */
+  @Post('rebalance')
+  @RequirePermission(MODULE, 'approve')
+  rebalanceCityQueue(@Body() body: { city: string; queueType: 'cart' | 'customer' }) {
+    return this.sales.rebalanceCityQueue(body.city, body.queueType);
+  }
+
   @Get('settings')
   @RequirePermission(MODULE, 'approve')
   getSettings() {

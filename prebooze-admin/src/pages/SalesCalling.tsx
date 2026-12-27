@@ -709,6 +709,30 @@ export function SalesRoster() {
       setBusyId(null);
     }
   };
+  // "Share old data too, evenly" — pools and re-deals every open item
+  // across everyone currently eligible for a city's queue (not just
+  // moving one person's share away), so e.g. 90 existing customers split
+  // 30/30/30 across 3 eligible Sales Persons (Saket's ask, 2026-12-27).
+  const [rebalanceCity, setRebalanceCity] = useState('');
+  const [rebalanceQueue, setRebalanceQueue] = useState<'cart' | 'customer'>('customer');
+  const [rebalanceBusy, setRebalanceBusy] = useState(false);
+  const [rebalanceResult, setRebalanceResult] = useState('');
+  const runRebalance = async () => {
+    const city = rebalanceCity.trim();
+    if (!city) return;
+    if (!window.confirm(`Pool every open ${rebalanceQueue === 'cart' ? 'abandoned cart' : 'customer'} currently held by anyone covering ${city}, and split it evenly across them? This can't be undone.`)) return;
+    setRebalanceBusy(true);
+    try {
+      const { moved, perStaff } = await liveSalesCalling.rebalanceCityQueue(city, rebalanceQueue);
+      const names = staff.filter((s) => s.id in perStaff).map((s) => `${s.name}: ${perStaff[s.id]}`);
+      setRebalanceResult(moved === 0 ? 'Nobody is eligible for that city/queue right now.' : `Split ${moved} total — ${names.join(', ')}.`);
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to rebalance');
+    } finally {
+      setRebalanceBusy(false);
+    }
+  };
   const setTarget = async (s: LiveSalesStaff, field: 'callTarget' | 'conversionTarget', value: string) => {
     const n = value.trim() ? parseInt(value, 10) : null;
     try {
@@ -807,6 +831,31 @@ export function SalesRoster() {
           )}
         </div>
       ))}
+
+      <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="display" style={{ fontWeight: 700 }}>Rebalance a city evenly</div>
+        <p className="tiny muted">
+          Pools every open item currently held by anyone covering that city's queue and splits it evenly across them — covers old backlog AND
+          whatever's already come in since, not just one person's share.
+        </p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <div className="field">
+            <label className="tiny muted">City</label>
+            <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 160 }} placeholder="e.g. Nagpur" value={rebalanceCity} onChange={(e) => setRebalanceCity(e.target.value)} />
+          </div>
+          <div className="field">
+            <label className="tiny muted">Queue</label>
+            <select className="input" style={{ padding: '4px 6px', fontSize: 12, width: 160 }} value={rebalanceQueue} onChange={(e) => setRebalanceQueue(e.target.value as 'cart' | 'customer')}>
+              <option value="cart">Abandoned carts</option>
+              <option value="customer">General customers</option>
+            </select>
+          </div>
+          <button type="button" className="btn btn-pri btn-sm" disabled={rebalanceBusy || !rebalanceCity.trim()} onClick={runRebalance}>
+            {rebalanceBusy ? 'Rebalancing…' : 'Rebalance evenly'}
+          </button>
+        </div>
+        {rebalanceResult && <div className="tiny muted">{rebalanceResult}</div>}
+      </div>
 
       {settings && (
         <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
