@@ -755,6 +755,20 @@ export function SalesRoster() {
       setErr(e instanceof LiveApiError ? e.message : 'Failed to update target');
     }
   };
+  // Which real number each person is actually calling guests from — the
+  // general Staff & Roles page only ever sets this once at account
+  // creation, and a Sales Manager has no access to that page anyway
+  // (Saket's ask, 2026-12-27: track/update it from here instead). No
+  // telephony integration behind this — purely a record for the team to
+  // know/confirm whose number a guest would see an incoming call from.
+  const setPhone = async (s: LiveSalesStaff, value: string) => {
+    try {
+      await liveSalesCalling.updateStaff(s.id, { phone: value.trim() });
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to update phone number');
+    }
+  };
 
   return (
     <div className="stack fade" style={{ maxWidth: 900 }}>
@@ -770,6 +784,10 @@ export function SalesRoster() {
             <div>
               <div style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Phone size={13} /> {s.name} <span className="tiny muted">· {s.roleName}</span></div>
               <div className="tiny muted">{s.email}</div>
+              <div className="field" style={{ marginTop: 4 }}>
+                <label className="tiny muted" style={{ fontSize: 10 }}>Calling number (which phone they call guests from)</label>
+                <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 160 }} placeholder="e.g. +91 98765 43210" defaultValue={s.phone ?? ''} onBlur={(e) => setPhone(s, e.target.value)} />
+              </div>
             </div>
             <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <input type="checkbox" checked={s.salesActive} disabled={busyId === s.id} onChange={() => toggleActive(s)} style={{ accentColor: 'var(--green)' }} />

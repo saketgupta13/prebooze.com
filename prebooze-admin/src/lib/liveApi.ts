@@ -1860,7 +1860,7 @@ export interface LiveSalesSettings {
   salesIncentiveBracketLow: number; salesIncentiveBracketHigh: number;
 }
 export interface LiveSalesStaff {
-  id: string; name: string; email: string; roleName: string; city: string | null;
+  id: string; name: string; email: string; roleName: string; city: string | null; phone: string | null;
   salesCities: string[]; salesQueues: string[]; salesActive: boolean; callTarget: number | null; conversionTarget: number | null;
   incentiveMonthlyTarget: number;
 }
@@ -1901,7 +1901,7 @@ export const liveSalesCalling = {
   updateCustomerProfile: (id: string, patch: { city?: string; gender?: string; lastLoginPlatform?: 'app' | 'web' }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/profile`, { method: 'PATCH', body: patch }),
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),
-  updateStaff: (id: string, patch: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) =>
+  updateStaff: (id: string, patch: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number; phone?: string }) =>
     liveFetch<LiveSalesStaff>(`/admin/sales-calling/staff/${id}`, { method: 'PATCH', body: patch }),
   redistributeStaffBacklog: (id: string) => liveFetch<{ carts: number; customers: number }>(`/admin/sales-calling/staff/${id}/redistribute`, { body: {} }),
   redistributeMyBacklog: () => liveFetch<{ carts: number; customers: number }>('/admin/sales-calling/me/redistribute', { body: {} }),

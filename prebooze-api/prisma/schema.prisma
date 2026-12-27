@@ -2718,7 +2718,15 @@ model Staff {
   roleName      String
   role          StaffRole @relation(fields: [roleName], references: [name])
   city          String?
-  phone         String? // WhatsApp number for staff alerts (refund requests, KYC submissions, payout failures) — see Settings.whatsappAlerts
+  // WhatsApp number for staff alerts (refund requests, KYC submissions,
+  // payout failures — see Settings.whatsappAlerts). For a Sales Person,
+  // this doubles as the real number they actually call guests from — a
+  // Sales Manager edits it from the Roster page (SalesCallingService.
+  // updateSalesStaff), since they have no access to the general Staff &
+  // Roles page this previously could only be set from, and only at
+  // creation time at that (Saket's ask, 2026-12-27: track/update which
+  // number each intern is calling from).
+  phone         String?
   lastActiveAt  DateTime?
   leads         Lead[]
   helpTicketReplies HelpTicketReply[]

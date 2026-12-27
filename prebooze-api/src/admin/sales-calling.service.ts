@@ -353,7 +353,7 @@ export class SalesCallingService {
   async listSalesStaff() {
     return this.prisma.staff.findMany({
       where: { roleName: { in: ['Sales Manager', 'Sales Person'] } },
-      select: { id: true, name: true, email: true, roleName: true, salesCities: true, salesQueues: true, salesActive: true, callTarget: true, conversionTarget: true, incentiveMonthlyTarget: true, city: true },
+      select: { id: true, name: true, email: true, roleName: true, salesCities: true, salesQueues: true, salesActive: true, callTarget: true, conversionTarget: true, incentiveMonthlyTarget: true, city: true, phone: true },
       orderBy: { name: 'asc' },
     });
   }
@@ -377,7 +377,7 @@ export class SalesCallingService {
     return this.assignment.rebalanceCityQueue(city.trim(), queueType);
   }
 
-  async updateSalesStaff(id: string, patch: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) {
+  async updateSalesStaff(id: string, patch: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number; phone?: string }) {
     const staff = await this.prisma.staff.findUnique({ where: { id } });
     if (!staff) throw new NotFoundException('Staff not found');
     const wasActive = staff.salesActive;
@@ -388,6 +388,7 @@ export class SalesCallingService {
     const normalized = {
       ...patch,
       salesCities: patch.salesCities?.map((c) => c.trim().replace(/\w\S*/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase())),
+      phone: patch.phone?.trim(),
     };
     const updated = await this.prisma.staff.update({ where: { id }, data: normalized });
     if (wasActive && patch.salesActive === false) {
