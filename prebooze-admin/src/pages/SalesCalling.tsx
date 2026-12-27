@@ -181,8 +181,17 @@ export function SalesCallingCarts() {
   }
   // Overdue/soonest callback first, no-callback items last — the whole
   // point of a callback reminder is to surface it, not leave it buried
-  // under whatever's merely most recently assigned.
-  list = [...list].sort((a, b) => (a.nextFollowUpAt ? new Date(a.nextFollowUpAt).getTime() : Infinity) - (b.nextFollowUpAt ? new Date(b.nextFollowUpAt).getTime() : Infinity));
+  // under whatever's merely most recently assigned. Within the no-callback
+  // group specifically, newest cart first (not just whatever order the API
+  // happened to return) — a flat "callback asc, Infinity otherwise" sort
+  // left every brand-new abandoned cart buried at the very bottom, since
+  // none of them have a callback scheduled yet (real complaint, 2026-12-27).
+  list = [...list].sort((a, b) => {
+    const aAt = a.nextFollowUpAt ? new Date(a.nextFollowUpAt).getTime() : Infinity;
+    const bAt = b.nextFollowUpAt ? new Date(b.nextFollowUpAt).getTime() : Infinity;
+    if (aAt !== bAt) return aAt - bAt;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
 
   // Tab counts off the full LIVE set (not the event/org/search-narrowed
   // list) — the tab strip is a status breakdown of everything actually in
