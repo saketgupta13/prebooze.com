@@ -29,11 +29,23 @@ export class SalesAssignmentService {
     // queue, they don't take calls themselves, even if salesCities/
     // salesActive happen to be set on their row too (e.g. for the roster
     // page's own city-coverage display).
-    return this.prisma.staff.findMany({
-      where: { salesActive: true, salesCities: { has: city }, roleName: 'Sales Person' },
-      select: { id: true },
+    //
+    // Matched case-insensitively — Staff.salesCities is free-typed on the
+    // Roster page (SalesRoster's addCity), with nothing normalizing casing
+    // before it's saved. A Sales Manager typing "nagpur" instead of
+    // "Nagpur" silently zeroed out that intern's rotation eligibility
+    // forever (Prisma's array `has` filter is exact-match) — no error,
+    // just nothing ever landed in her queue. Real case caught 2026-12-27.
+    // updateSalesStaff below now also normalizes on write, but matching
+    // case-insensitively here means a city typed before that fix (or any
+    // other future write path) doesn't silently break the same way again.
+    const candidates = await this.prisma.staff.findMany({
+      where: { salesActive: true, roleName: 'Sales Person' },
+      select: { id: true, salesCities: true },
       orderBy: { id: 'asc' },
     });
+    const target = city.trim().toLowerCase();
+    return candidates.filter((s) => s.salesCities.some((c) => c.trim().toLowerCase() === target));
   }
 
   /** Returns the next Staff id to assign in `city`'s `queueType` rotation,

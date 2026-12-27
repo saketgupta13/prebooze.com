@@ -362,7 +362,15 @@ export class SalesCallingService {
     const staff = await this.prisma.staff.findUnique({ where: { id } });
     if (!staff) throw new NotFoundException('Staff not found');
     const wasActive = staff.salesActive;
-    const updated = await this.prisma.staff.update({ where: { id }, data: patch });
+    // Title-cased so "nagpur" and "Nagpur" always end up stored the same
+    // way — SalesAssignmentService.eligibleStaffForCity matches case-
+    // insensitively too, but normalizing here keeps the roster page's own
+    // display honest instead of just quietly tolerating the typo forever.
+    const normalized = {
+      ...patch,
+      salesCities: patch.salesCities?.map((c) => c.trim().replace(/\w\S*/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase())),
+    };
+    const updated = await this.prisma.staff.update({ where: { id }, data: normalized });
     if (wasActive && patch.salesActive === false) {
       const { carts, customers } = await this.assignment.redistributeStaffBacklog(id);
       return { ...updated, redistributed: { carts, customers } };
