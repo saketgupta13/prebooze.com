@@ -72,7 +72,11 @@ export default function AbandonedCarts() {
   // Priority queue: 'value' surfaces the highest-recoverable-value carts
   // first (worth calling first), 'oldest' surfaces the longest-abandoned
   // ones first (closest to being truly lost / least likely to self-recover).
-  const [sortBy, setSortBy] = useState<'value' | 'oldest'>('value');
+  // Defaults to 'newest' — the latest abandoned cart at the top is what
+  // staff actually want to see first when opening this page (real ask,
+  // 2026-12-27); "highest value first" and "oldest first" stay available
+  // as explicit choices.
+  const [sortBy, setSortBy] = useState<'value' | 'newest' | 'oldest'>('newest');
   const [query, setQuery] = useState('');
   // A cart for an event that's already happened can't be recovered — nobody
   // can still buy that ticket — so Live/Past scopes on the event's own
@@ -189,7 +193,11 @@ export default function AbandonedCarts() {
       if (!row.nextFollowUpAt && c.nextFollowUpAt) row.nextFollowUpAt = c.nextFollowUpAt;
     });
     const rows = [...byPhone.values()];
-    rows.sort((a, b) => (sortBy === 'value' ? b.totalValue - a.totalValue : new Date(a.latestCreatedAt).getTime() - new Date(b.latestCreatedAt).getTime()));
+    rows.sort((a, b) => {
+      if (sortBy === 'value') return b.totalValue - a.totalValue;
+      const diff = new Date(a.latestCreatedAt).getTime() - new Date(b.latestCreatedAt).getTime();
+      return sortBy === 'newest' ? -diff : diff;
+    });
     return rows;
   }, [filtered, sortBy]);
 
@@ -373,6 +381,7 @@ export default function AbandonedCarts() {
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
           >
+            <option value="newest">Sort: newest first</option>
             <option value="value">Sort: highest value first</option>
             <option value="oldest">Sort: oldest first</option>
           </select>
