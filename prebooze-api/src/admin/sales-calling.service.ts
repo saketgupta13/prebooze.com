@@ -353,12 +353,22 @@ export class SalesCallingService {
   async listSalesStaff() {
     return this.prisma.staff.findMany({
       where: { roleName: { in: ['Sales Manager', 'Sales Person'] } },
-      select: { id: true, name: true, email: true, roleName: true, salesCities: true, salesActive: true, callTarget: true, conversionTarget: true, incentiveMonthlyTarget: true, city: true },
+      select: { id: true, name: true, email: true, roleName: true, salesCities: true, salesQueues: true, salesActive: true, callTarget: true, conversionTarget: true, incentiveMonthlyTarget: true, city: true },
       orderBy: { name: 'asc' },
     });
   }
 
-  async updateSalesStaff(id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) {
+  /** On-demand version of the redistribution a pause already triggers
+   * automatically — a Sales Manager can split someone's current open
+   * backlog across the rest of the team without pausing them at all
+   * (Saket's ask, 2026-12-27). */
+  async redistributeStaffBacklog(id: string) {
+    const staff = await this.prisma.staff.findUnique({ where: { id } });
+    if (!staff) throw new NotFoundException('Staff not found');
+    return this.assignment.redistributeStaffBacklog(id);
+  }
+
+  async updateSalesStaff(id: string, patch: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) {
     const staff = await this.prisma.staff.findUnique({ where: { id } });
     if (!staff) throw new NotFoundException('Staff not found');
     const wasActive = staff.salesActive;

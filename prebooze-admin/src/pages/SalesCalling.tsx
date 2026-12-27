@@ -620,6 +620,40 @@ export function SalesRoster() {
       setBusyId(null);
     }
   };
+  // Lets a Manager restrict someone to just one of the two queues (e.g. a
+  // new intern only ready for abandoned-cart calls, not cold customer
+  // calls yet) instead of every active Sales Person always rotating into
+  // both (Saket's ask, 2026-12-27).
+  const toggleQueue = async (s: LiveSalesStaff, queue: 'cart' | 'customer') => {
+    setBusyId(s.id);
+    try {
+      const next = s.salesQueues.includes(queue) ? s.salesQueues.filter((q) => q !== queue) : [...s.salesQueues, queue];
+      await liveSalesCalling.updateStaff(s.id, { salesQueues: next });
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to update');
+    } finally {
+      setBusyId(null);
+    }
+  };
+  // On-demand rebalance — splits whatever this person currently has open
+  // (both carts and customers) across everyone else covering the same
+  // city right now, same rotation logic a pause triggers automatically,
+  // just without needing to pause/unpause them (Saket's ask, 2026-12-27:
+  // "give option to sales manager to split data of sales person...").
+  const [redistributeResult, setRedistributeResult] = useState<Record<string, string>>({});
+  const splitBacklog = async (s: LiveSalesStaff) => {
+    setBusyId(s.id);
+    try {
+      const { carts, customers } = await liveSalesCalling.redistributeStaffBacklog(s.id);
+      setRedistributeResult((p) => ({ ...p, [s.id]: `Moved ${carts} cart(s), ${customers} customer(s) to the rest of the team.` }));
+      load();
+    } catch (e) {
+      setErr(e instanceof LiveApiError ? e.message : 'Failed to split backlog');
+    } finally {
+      setBusyId(null);
+    }
+  };
   const setTarget = async (s: LiveSalesStaff, field: 'callTarget' | 'conversionTarget', value: string) => {
     const n = value.trim() ? parseInt(value, 10) : null;
     try {
@@ -695,6 +729,25 @@ export function SalesRoster() {
             <div className="field">
               <label className="tiny muted">Incentive target (bookings/month, before 0.5-1% kicks in)</label>
               <input className="input" style={{ padding: '4px 6px', fontSize: 12, width: 120 }} inputMode="numeric" defaultValue={s.incentiveMonthlyTarget} onBlur={(e) => setIncentiveTarget(s, e.target.value)} />
+            </div>
+          )}
+          {s.roleName === 'Sales Person' && (
+            <div>
+              <div className="tiny muted" style={{ marginBottom: 4 }}>Which queues they call</div>
+              <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+                <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input type="checkbox" checked={s.salesQueues.includes('cart')} disabled={busyId === s.id} onChange={() => toggleQueue(s, 'cart')} style={{ accentColor: 'var(--green)' }} />
+                  Abandoned carts
+                </label>
+                <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input type="checkbox" checked={s.salesQueues.includes('customer')} disabled={busyId === s.id} onChange={() => toggleQueue(s, 'customer')} style={{ accentColor: 'var(--green)' }} />
+                  General customers
+                </label>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={busyId === s.id} onClick={() => splitBacklog(s)}>
+                  {busyId === s.id ? 'Splitting…' : 'Split their backlog now'}
+                </button>
+              </div>
+              {redistributeResult[s.id] && <div className="tiny muted" style={{ marginTop: 4 }}>{redistributeResult[s.id]}</div>}
             </div>
           )}
         </div>

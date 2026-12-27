@@ -1861,7 +1861,7 @@ export interface LiveSalesSettings {
 }
 export interface LiveSalesStaff {
   id: string; name: string; email: string; roleName: string; city: string | null;
-  salesCities: string[]; salesActive: boolean; callTarget: number | null; conversionTarget: number | null;
+  salesCities: string[]; salesQueues: string[]; salesActive: boolean; callTarget: number | null; conversionTarget: number | null;
   incentiveMonthlyTarget: number;
 }
 export interface LiveSalesDashboardRow {
@@ -1901,8 +1901,9 @@ export const liveSalesCalling = {
   updateCustomerProfile: (id: string, patch: { city?: string; gender?: string; lastLoginPlatform?: 'app' | 'web' }) =>
     liveFetch<{ ok: true }>(`/admin/sales-calling/customers/${id}/profile`, { method: 'PATCH', body: patch }),
   staff: () => liveFetch<LiveSalesStaff[]>('/admin/sales-calling/staff'),
-  updateStaff: (id: string, patch: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) =>
+  updateStaff: (id: string, patch: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number }) =>
     liveFetch<LiveSalesStaff>(`/admin/sales-calling/staff/${id}`, { method: 'PATCH', body: patch }),
+  redistributeStaffBacklog: (id: string) => liveFetch<{ carts: number; customers: number }>(`/admin/sales-calling/staff/${id}/redistribute`, { body: {} }),
   dashboard: (month?: string) => liveFetch<LiveSalesDashboardRow[]>(`/admin/sales-calling/dashboard${month ? `?month=${encodeURIComponent(month)}` : ''}`),
   reassignmentLog: () => liveFetch<LiveReassignmentLog[]>('/admin/sales-calling/reassignment-log'),
   getSettings: () => liveFetch<LiveSalesSettings>('/admin/sales-calling/settings'),

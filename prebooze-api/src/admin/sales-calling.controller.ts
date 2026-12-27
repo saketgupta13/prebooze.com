@@ -94,9 +94,15 @@ export class SalesCallingController {
   @RequirePermission(MODULE, 'approve')
   updateSalesStaff(
     @Param('id') id: string,
-    @Body() body: { salesCities?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number },
+    @Body() body: { salesCities?: string[]; salesQueues?: string[]; salesActive?: boolean; callTarget?: number | null; conversionTarget?: number | null; incentiveMonthlyTarget?: number },
   ) {
     return this.sales.updateSalesStaff(id, body);
+  }
+
+  @Post('staff/:id/redistribute')
+  @RequirePermission(MODULE, 'approve')
+  redistributeStaffBacklog(@Param('id') id: string) {
+    return this.sales.redistributeStaffBacklog(id);
   }
 
   @Get('settings')

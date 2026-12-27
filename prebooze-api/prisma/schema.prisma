@@ -2740,6 +2740,15 @@ model Staff {
   // row into every city's rotation by accident would silently dump real
   // customers on someone never meant to call them.
   salesCities String[] @default([])
+  // Which of the two sales-calling queues this person actually takes —
+  // 'cart' | 'customer', either or both. A Sales Manager may want someone
+  // dedicated to just one side (e.g. a new intern only ready for the
+  // simpler abandoned-cart script, not general cold customer calls) rather
+  // than every active Sales Person automatically rotating into both
+  // (Saket's ask, 2026-12-27). Defaults to both, so every existing Staff
+  // row before this field existed keeps behaving exactly as it already
+  // did — opt-out, not opt-in.
+  salesQueues String[] @default(["cart", "customer"])
   // Pausing (rather than deleting) a Sales Person's account — flipping this
   // off immediately redistributes their still-open backlog (see
   // SalesAssignmentService.redistribute) and excludes them from future

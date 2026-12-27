@@ -21,31 +21,45 @@ export class SalesAssignmentService {
     private wa: WhatsappService,
   ) {}
 
-  /** Every active Sales Person covering `city`, sorted by id for a
-   * deterministic rotation order — not insertion order, which could change
-   * if a row gets re-created, and not name (two interns could share one). */
-  private async eligibleStaffForCity(city: string) {
-    // roleName: 'Sales Person' only — a Sales Manager assigns/oversees the
-    // queue, they don't take calls themselves, even if salesCities/
-    // salesActive happen to be set on their row too (e.g. for the roster
-    // page's own city-coverage display).
-    //
-    // Matched case-insensitively — Staff.salesCities is free-typed on the
-    // Roster page (SalesRoster's addCity), with nothing normalizing casing
-    // before it's saved. A Sales Manager typing "nagpur" instead of
-    // "Nagpur" silently zeroed out that intern's rotation eligibility
-    // forever (Prisma's array `has` filter is exact-match) — no error,
-    // just nothing ever landed in her queue. Real case caught 2026-12-27.
-    // updateSalesStaff below now also normalizes on write, but matching
-    // case-insensitively here means a city typed before that fix (or any
-    // other future write path) doesn't silently break the same way again.
+  /** Every active Sales Person covering `city` AND taking `queueType`
+   * calls, sorted by id for a deterministic rotation order — not insertion
+   * order, which could change if a row gets re-created, and not name (two
+   * interns could share one).
+   *
+   * roleName: 'Sales Person' only — a Sales Manager assigns/oversees the
+   * queue, they don't take calls themselves, even if salesCities/
+   * salesActive happen to be set on their row too (e.g. for the roster
+   * page's own city-coverage display).
+   *
+   * salesQueues filters to just the carts queue, just the customers queue,
+   * or both — a Sales Manager may want someone dedicated to only one side
+   * rather than every active person rotating into both (Saket's ask,
+   * 2026-12-27).
+   *
+   * Matched case-insensitively — Staff.salesCities is free-typed on the
+   * Roster page (SalesRoster's addCity), with nothing normalizing casing
+   * before it's saved. A Sales Manager typing "nagpur" instead of
+   * "Nagpur" silently zeroed out that intern's rotation eligibility
+   * forever (Prisma's array `has` filter is exact-match) — no error,
+   * just nothing ever landed in her queue. Real case caught 2026-12-27.
+   * updateSalesStaff below now also normalizes on write, but matching
+   * case-insensitively here means a city typed before that fix (or any
+   * other future write path) doesn't silently break the same way again.
+   *
+   * excludeStaffId lets a manual on-demand rebalance (see
+   * redistributeStaffBacklog) force items away from one specific person
+   * even while they're still active — otherwise rotation could just hand
+   * the item straight back to them. */
+  private async eligibleStaffForCity(city: string, queueType: 'cart' | 'customer', excludeStaffId?: string) {
     const candidates = await this.prisma.staff.findMany({
       where: { salesActive: true, roleName: 'Sales Person' },
-      select: { id: true, salesCities: true },
+      select: { id: true, salesCities: true, salesQueues: true },
       orderBy: { id: 'asc' },
     });
     const target = city.trim().toLowerCase();
-    return candidates.filter((s) => s.salesCities.some((c) => c.trim().toLowerCase() === target));
+    return candidates.filter(
+      (s) => s.id !== excludeStaffId && s.salesQueues.includes(queueType) && s.salesCities.some((c) => c.trim().toLowerCase() === target),
+    );
   }
 
   /** Returns the next Staff id to assign in `city`'s `queueType` rotation,
@@ -54,8 +68,8 @@ export class SalesAssignmentService {
    * means adding/removing/pausing an intern never desyncs the pointer: the
    * next pick is always just "whoever comes right after the last id we
    * actually used", recomputed against today's real eligible list. */
-  async nextInRotation(city: string, queueType: 'cart' | 'customer'): Promise<string | null> {
-    const eligible = await this.eligibleStaffForCity(city);
+  async nextInRotation(city: string, queueType: 'cart' | 'customer', excludeStaffId?: string): Promise<string | null> {
+    const eligible = await this.eligibleStaffForCity(city, queueType, excludeStaffId);
     if (eligible.length === 0) return null;
 
     const cursor = await this.prisma.cityRotationCursor.findUnique({ where: { city_queueType: { city, queueType } } });
@@ -137,7 +151,15 @@ export class SalesAssignmentService {
    * CustomerOutreach not already Converted/Not interested/Unreachable.
    * Each item is re-rotated independently (by its own city), so a paused
    * intern's backlog spreads across however many people are left covering
-   * each of those cities, not dumped on a single successor. */
+   * each of those cities, not dumped on a single successor.
+   *
+   * Also the manual "split backlog now" action a Sales Manager can trigger
+   * on-demand from the Roster page (Saket's ask, 2026-12-27) — not just an
+   * automatic side effect of pausing someone. That path calls this with
+   * `staffId` still fully active, so every rotation pick here explicitly
+   * excludes `staffId` itself — otherwise an active person's own backlog
+   * could just rotate straight back to them instead of actually moving to
+   * whoever else now covers that city (e.g. a newly added intern). */
   async redistributeStaffBacklog(staffId: string): Promise<{ carts: number; customers: number }> {
     const openCarts = await this.prisma.cart.findMany({
       where: { assignedToId: staffId, followUpOutcome: null },
@@ -147,7 +169,7 @@ export class SalesAssignmentService {
     for (const cart of openCarts) {
       const city = cart.user.city?.trim();
       if (!city) continue;
-      const next = await this.nextInRotation(city, 'cart');
+      const next = await this.nextInRotation(city, 'cart', staffId);
       if (!next) continue;
       await this.prisma.cart.update({ where: { id: cart.id }, data: { assignedToId: next } });
       // The user's own sticky attribution moves with the cart too — a
@@ -167,7 +189,7 @@ export class SalesAssignmentService {
     for (const row of openCustomers) {
       const city = row.city?.trim();
       if (!city) continue;
-      const next = await this.nextInRotation(city, 'customer');
+      const next = await this.nextInRotation(city, 'customer', staffId);
       if (!next) continue;
       await this.prisma.customerOutreach.update({ where: { id: row.id }, data: { assignedToId: next } });
       await this.prisma.user.updateMany({ where: { id: row.userId }, data: { salesAttributedToId: next } });
