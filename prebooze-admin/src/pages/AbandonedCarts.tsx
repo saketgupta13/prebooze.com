@@ -1,23 +1,58 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fmt } from '../store/data';
 import { Kpi, SearchBox } from '../components/ui';
-import { liveCarts, liveEvents, LiveApiError, type LiveCart, type LiveCartStats, type LiveEvent, type LiveFollowUpOutcome } from '../lib/liveApi';
+import { liveCarts, liveEvents, liveMe, LiveApiError, type LiveCart, type LiveCartStats, type LiveEvent, type LiveFollowUpOutcome } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
 import { MessageCircle, CheckCircle2, RotateCcw, Phone, X, Trash2, CalendarClock } from 'lucide-react';
 
 const TITLE = 'Abandoned carts';
 
+// Same merged outcome vocabulary as the Sales Calling queues
+// (sales-calling.service.ts's SALES_CALL_OUTCOMES) — this page used to
+// have its own separate, narrower 3-value set (no_answer/declined/
+// will_book), by design, so a call logged from the newer program had to
+// be down-mapped before landing here (see sales-calling.service.ts's old
+// OUTCOME_TO_LEGACY_CART_OUTCOME). Saket's ask (2026-12-29): make this
+// page match the other one instead of staying its own separate thing —
+// Cart.followUpOutcome is a plain String column with no DB-level
+// constraint, so widening it here needed no migration.
 const OUTCOME_LABELS: Record<LiveFollowUpOutcome, string> = {
-  no_answer: 'No answer',
-  declined: 'Declined',
-  will_book: 'Will book',
+  no_answer: 'No answer (Attempted)', calling_done: 'Calling done (Contacted)', interested: 'Interested', not_interested: 'Not interested',
+  will_book: 'Will book', converted: 'Converted', unreachable: 'Unreachable',
+  declined: 'Not interested', // legacy value, pre-2026-12-29 rows only — treated as an alias everywhere
 };
 const OUTCOME_COLORS: Record<LiveFollowUpOutcome, string> = {
-  no_answer: 'var(--muted)',
-  declined: 'var(--red)',
-  will_book: 'var(--green)',
+  no_answer: 'var(--muted)', calling_done: 'var(--muted)', interested: 'var(--green)', not_interested: 'var(--red)',
+  will_book: 'var(--green)', converted: 'var(--green)', unreachable: 'var(--red)', declined: 'var(--red)',
 };
+// Same bucketing as Sales Calling's OUTCOME_TO_STATUS — a tab per real
+// outcome group rather than per raw outcome value, so "Interested" and
+// "Will book" (two different outcomes, same stage) share one tab.
+const OUTCOME_TO_STATUS_TAB: Record<LiveFollowUpOutcome, string> = {
+  no_answer: 'Contacted', calling_done: 'Contacted', interested: 'Interested', will_book: 'Interested',
+  not_interested: 'Not interested', unreachable: 'Unreachable', converted: 'Converted', declined: 'Not interested',
+};
+const STATUS_TABS = ['All', 'Not contacted', 'Contacted', 'Interested', 'Converted', 'Not interested', 'Unreachable'];
+// What a staffer can actually pick when logging a NEW call — excludes the
+// legacy 'declined' value so nothing writes it going forward; existing
+// 'declined' rows still display and bucket correctly via the maps above.
+const SELECTABLE_OUTCOMES = (Object.keys(OUTCOME_LABELS) as LiveFollowUpOutcome[]).filter((k) => k !== 'declined');
+
+// Same as SalesCalling.tsx's CallLinks — one real friction point from live
+// use there was staff manually dialing numbers off the screen; this page
+// never had the shortcut at all despite being the same "call a guest"
+// workflow.
+function CallLinks({ phone, name, staffName, context }: { phone: string; name: string; staffName: string; context: string }) {
+  const digits = phone.replace(/[^\d]/g, '');
+  const message = `Hi ${name || 'there'}, this is ${staffName || 'the Prebooze team'} from Prebooze, calling in regards to ${context}.`;
+  return (
+    <span style={{ display: 'inline-flex', gap: 6, marginLeft: 6 }}>
+      <a href={`tel:${phone}`} className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="Call">📞</a>
+      <a href={`https://wa.me/${digits}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="WhatsApp">💬</a>
+    </span>
+  );
+}
 
 // <input type="datetime-local"> wants "YYYY-MM-DDTHH:mm" in local time, not
 // the ISO/UTC string the API returns or expects back.
@@ -68,7 +103,8 @@ export default function AbandonedCarts() {
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [eventF, setEventF] = useState('all');
   const [cityF, setCityF] = useState('all');
-  const [outcomeF, setOutcomeF] = useState<'all' | 'not_contacted' | LiveFollowUpOutcome>('all');
+  const [statusTab, setStatusTab] = useState('All');
+  const [myName, setMyName] = useState('');
   // Priority queue: 'value' surfaces the highest-recoverable-value carts
   // first (worth calling first), 'oldest' surfaces the longest-abandoned
   // ones first (closest to being truly lost / least likely to self-recover).
@@ -103,6 +139,14 @@ export default function AbandonedCarts() {
     if (token) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, scope]);
+  useEffect(() => { if (token) liveMe.get().then((m) => setMyName(m.name)).catch(() => {}); }, [token]);
+
+  // Same bucket a row's status tag already shows — so the tab strip and
+  // every row's own badge can never disagree about which bucket it's in.
+  const cartStatusBucket = (c: LiveCart): string => {
+    if (!c.contacted) return 'Not contacted';
+    return c.followUpOutcome ? OUTCOME_TO_STATUS_TAB[c.followUpOutcome] : 'Contacted';
+  };
 
   const eventTitle = (id: string) => events.find((e) => e.id === id)?.title ?? id;
 
@@ -128,17 +172,27 @@ export default function AbandonedCarts() {
   // param) — carts is already scoped to whichever tab is active.
   const scoped = carts;
 
-  const filtered = useMemo(() => {
+  // Everything except the status tab itself — this is what the tab strip's
+  // own counts are computed off (same "breakdown of everything actually in
+  // view" framing as SalesCalling.tsx's tabCounts), so switching tabs never
+  // moves the other counts around.
+  const preTab = useMemo(() => {
     let l = scoped;
     if (eventF !== 'all') l = l.filter((c) => c.eventId === eventF);
     if (cityF !== 'all') l = l.filter((c) => c.city === cityF);
-    if (outcomeF !== 'all') l = l.filter((c) => (outcomeF === 'not_contacted' ? !c.contacted : c.followUpOutcome === outcomeF));
     if (query.trim()) {
       const q = query.toLowerCase();
       l = l.filter((c) => c.guest.toLowerCase().includes(q) || c.phone.includes(q));
     }
     return l;
-  }, [scoped, eventF, cityF, outcomeF, query]);
+  }, [scoped, eventF, cityF, query]);
+
+  const tabCounts = Object.fromEntries(STATUS_TABS.map((t) => [t, t === 'All' ? preTab.length : preTab.filter((c) => cartStatusBucket(c) === t).length]));
+
+  const filtered = useMemo(
+    () => (statusTab === 'All' ? preTab : preTab.filter((c) => cartStatusBucket(c) === statusTab)),
+    [preTab, statusTab],
+  );
 
   const unremindedIds = filtered.filter((c) => !c.reminded).map((c) => c.id);
 
@@ -306,6 +360,14 @@ export default function AbandonedCarts() {
         <button className={scope === 'past' ? 'on' : ''} onClick={() => setScope('past')}>Past</button>
       </div>
 
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {STATUS_TABS.map((t) => (
+          <button key={t} type="button" className={`chip ${statusTab === t ? 'on' : ''}`} onClick={() => setStatusTab(t)}>
+            {t} ({tabCounts[t]})
+          </button>
+        ))}
+      </div>
+
       {stats && (
         <div className="kpi-grid">
           <Kpi label="Open carts" value={fmt(stats.openCount)} />
@@ -365,18 +427,6 @@ export default function AbandonedCarts() {
               <option key={e.id} value={e.id}>{e.title}</option>
             ))}
           </select>
-          <select
-            className="chip"
-            style={{ appearance: 'none', cursor: 'pointer', background: outcomeF !== 'all' ? 'var(--green)' : 'var(--bg)', color: outcomeF !== 'all' ? 'var(--on-green)' : '#c7cbb9' }}
-            value={outcomeF}
-            onChange={(e) => setOutcomeF(e.target.value as typeof outcomeF)}
-          >
-            <option value="all">Any follow-up status ▾</option>
-            <option value="not_contacted">Not contacted</option>
-            {(Object.keys(OUTCOME_LABELS) as LiveFollowUpOutcome[]).map((k) => (
-              <option key={k} value={k}>{OUTCOME_LABELS[k]}</option>
-            ))}
-          </select>
           <div style={{ flex: 1 }} />
           <select
             className="chip"
@@ -404,7 +454,10 @@ export default function AbandonedCarts() {
             {/* Row 1 — who, what, how much, how long ago */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
               <div>
-                <div className="display" style={{ fontSize: 15, fontWeight: 700 }}>{count > 1 ? `${count}× ` : ''}{r.guest}</div>
+                <div className="display" style={{ fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center' }}>
+                  {count > 1 ? `${count}× ` : ''}{r.guest}
+                  <CallLinks phone={r.phone} name={r.guest} staffName={myName} context={`your ${r.eventTitles.length > 1 ? 'bookings' : 'booking'} for ${eventLabel}`} />
+                </div>
                 <div className="tiny muted">{r.phone}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -457,7 +510,7 @@ export default function AbandonedCarts() {
                   <label className="tiny muted">Outcome</label>
                   <select className="input" style={{ padding: '6px 8px', width: '100%' }} value={draftOutcome} onChange={(e) => setDraftOutcome(e.target.value as LiveFollowUpOutcome | '')}>
                     <option value="">— none —</option>
-                    {(Object.keys(OUTCOME_LABELS) as LiveFollowUpOutcome[]).map((k) => (
+                    {SELECTABLE_OUTCOMES.map((k) => (
                       <option key={k} value={k}>{OUTCOME_LABELS[k]}</option>
                     ))}
                   </select>

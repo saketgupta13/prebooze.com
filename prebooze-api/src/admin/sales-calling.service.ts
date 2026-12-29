@@ -28,19 +28,23 @@ const OUTCOME_TO_STATUS: Record<string, string> = {
 };
 
 // Cart.followUpOutcome is a SEPARATE, older field the stand-alone
-// "Abandoned carts" admin page (AbandonedCarts.tsx) already reads with its
-// own fixed 3-value vocabulary (no_answer/declined/will_book) — this maps
-// the merged vocabulary down to that one so a call logged from the new
-// sales-calling queue still shows a sane outcome there too, without
-// widening (and so risking) that older, unrelated page's own type.
+// "Abandoned carts" admin page (AbandonedCarts.tsx) reads — it used to have
+// its own fixed 3-value vocabulary (no_answer/declined/will_book), which is
+// why this used to down-map the merged vocabulary before writing here.
+// Saket's ask (2026-12-29): make that page use the same full vocabulary as
+// this one, so the two no longer need a lossy down-map between them — this
+// is now the identity mapping, kept as its own named export (rather than
+// writing `outcome` directly at the one call site) so it stays visible
+// that both pages are deliberately sharing this exact vocabulary now, not
+// coincidentally using the same strings.
 const OUTCOME_TO_LEGACY_CART_OUTCOME: Record<string, string> = {
   no_answer: 'no_answer',
-  calling_done: 'no_answer',
-  unreachable: 'no_answer',
-  not_interested: 'declined',
+  calling_done: 'calling_done',
+  unreachable: 'unreachable',
+  not_interested: 'not_interested',
   will_book: 'will_book',
-  interested: 'will_book',
-  converted: 'will_book',
+  interested: 'interested',
+  converted: 'converted',
 };
 
 // Same formula as CatalogService.isEventOver / prebooze-admin's own
