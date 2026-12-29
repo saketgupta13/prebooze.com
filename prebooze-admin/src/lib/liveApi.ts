@@ -1842,7 +1842,7 @@ export const liveCarts = {
 // One shared outcome vocabulary for both sales-calling queues — see
 // sales-calling.service.ts's own SALES_CALL_OUTCOMES comment.
 export const SALES_CALL_OUTCOMES = ['no_answer', 'calling_done', 'interested', 'not_interested', 'will_book', 'converted', 'unreachable'] as const;
-export interface LiveCallLog { id: string; staffId: string; outcome: string; note: string | null; calledAt: string; }
+export interface LiveCallLog { id: string; staffId: string; staff: { id: string; name: string } | null; outcome: string; note: string | null; calledAt: string; }
 export interface LiveSalesCart {
   id: string; userId: string; eventId: string; total: number; createdAt: string;
   user: { name: string; phone: string; city: string };

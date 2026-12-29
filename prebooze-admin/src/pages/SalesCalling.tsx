@@ -4,7 +4,7 @@ import { Tag, SearchBox, Kpi } from '../components/ui';
 import {
   liveSalesCalling, liveSalesIncentive, liveMe, LiveApiError, SALES_CALL_OUTCOMES,
   type LiveSalesCart, type LiveSalesCustomer, type LiveSalesStaff, type LiveSalesDashboardRow, type LiveIncentiveMonth, type LiveIncentiveBooking,
-  type LiveReassignmentLog, type LiveSalesSettings, type LiveSalesBookingDetail,
+  type LiveReassignmentLog, type LiveSalesSettings, type LiveSalesBookingDetail, type LiveCallLog,
 } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
@@ -44,6 +44,44 @@ function CallLinks({ phone, name, salesPersonName, context }: { phone: string; n
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
+/** Full per-call attribution (Saket's "manager must see who called and how
+ * many times each" ask, 2026-12-29) — until now this queue only ever
+ * showed "N calls so far — last: outcome (time)", with no staff name
+ * anywhere, even though CallLog.staffId was always recorded. Shows every
+ * call (newest first) with who made it, plus a per-staff tally when more
+ * than one person has touched this lead — the exact "who calls how many
+ * times" view a manager needs to check whether a reassign actually spread
+ * the work or just handed it to someone who's also not calling. */
+function CallLogHistory({ logs }: { logs: LiveCallLog[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (logs.length === 0) return null;
+  const tally = new Map<string, number>();
+  for (const l of logs) tally.set(l.staff?.name ?? 'Unknown', (tally.get(l.staff?.name ?? 'Unknown') ?? 0) + 1);
+  const byStaff = [...tally.entries()];
+  return (
+    <div className="tiny muted" style={{ marginTop: 6 }}>
+      {logs.length} call{logs.length > 1 ? 's' : ''} so far — last by <span className="bold">{logs[0].staff?.name ?? 'Unknown'}</span>: {OUTCOME_LABELS[logs[0].outcome] ?? logs[0].outcome} ({formatDateTime(logs[0].calledAt)})
+      {logs[0].note && <div style={{ marginTop: 2 }}>Note: {logs[0].note}</div>}
+      {byStaff.length > 1 && (
+        <div style={{ marginTop: 2 }}>{byStaff.map(([name, n]) => `${name}: ${n}`).join(' · ')}</div>
+      )}
+      <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 4, padding: '2px 6px' }} onClick={() => setExpanded((v) => !v)}>
+        {expanded ? 'Hide' : 'Show'} full call history
+      </button>
+      {expanded && (
+        <div className="stack" style={{ gap: 4, marginTop: 6 }}>
+          {logs.map((l) => (
+            <div key={l.id}>
+              {formatDateTime(l.calledAt)} — <span className="bold">{l.staff?.name ?? 'Unknown'}</span> — {OUTCOME_LABELS[l.outcome] ?? l.outcome}
+              {l.note && ` — ${l.note}`}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Shared call-log form — one real call attempt, always written to
@@ -320,12 +358,7 @@ export function SalesCallingCarts() {
               <div><ReassignControl staffOptions={staffOptions} currentId={c.assignedTo?.id ?? null} busy={busyId === c.id} onReassign={(sid) => reassign(c.id, sid)} /></div>
             </div>
           </div>
-          {c.callLogs.length > 0 && (
-            <div className="tiny muted" style={{ marginTop: 6 }}>
-              {c.callLogs.length} call{c.callLogs.length > 1 ? 's' : ''} so far — last: {OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
-              {c.callLogs[0].note && <div style={{ marginTop: 2 }}>Note: {c.callLogs[0].note}</div>}
-            </div>
-          )}
+          <CallLogHistory logs={c.callLogs} />
           <CallLogForm busy={busyId === c.id} lastOutcome={c.callLogs[0]?.outcome} onSubmit={(o, n, a) => logCall(c.id, o, n, a)} />
         </div>
       ))}
@@ -588,12 +621,7 @@ export function SalesCallingCustomers() {
               <div><ReassignControl staffOptions={staffOptions} currentId={c.assignedTo?.id ?? null} busy={busyId === c.id} onReassign={(sid) => reassign(c.id, sid)} /></div>
             </div>
           </div>
-          {c.callLogs.length > 0 && (
-            <div className="tiny muted" style={{ marginTop: 6 }}>
-              Last call: {OUTCOME_LABELS[c.callLogs[0].outcome] ?? c.callLogs[0].outcome} ({formatDateTime(c.callLogs[0].calledAt)})
-              {c.callLogs[0].note && <div style={{ marginTop: 2 }}>Note: {c.callLogs[0].note}</div>}
-            </div>
-          )}
+          <CallLogHistory logs={c.callLogs} />
           {(!c.user.city || !c.user.gender) && (
             <ProfileFixForm city={c.user.city ?? ''} gender={c.user.gender ?? ''} busy={busyId === c.id} onSave={(city, gender) => saveProfile(c.id, city, gender)} />
           )}

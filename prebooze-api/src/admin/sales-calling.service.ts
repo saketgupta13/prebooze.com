@@ -87,7 +87,11 @@ export class SalesCallingService {
         user: { select: { name: true, phone: true, city: true } },
         event: { select: { title: true, date: true, durationHrs: true, seriesEndDate: true, organizer: { select: { brandName: true } } } },
         assignedTo: { select: { id: true, name: true } },
-        callLogs: { orderBy: { calledAt: 'desc' } },
+        // staff: true (2026-12-29, Saket's "manager must see who called and
+        // how many times each" ask) — every CallLog already carried
+        // staffId, it just never came back to the UI, which only ever
+        // showed "N calls so far — last: ..." with no per-call attribution.
+        callLogs: { orderBy: { calledAt: 'desc' }, include: { staff: { select: { id: true, name: true } } } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -105,7 +109,7 @@ export class SalesCallingService {
       include: {
         user: { select: { name: true, phone: true, city: true, gender: true, lastLoginAt: true, lastLoginPlatform: true } },
         assignedTo: { select: { id: true, name: true } },
-        callLogs: { orderBy: { calledAt: 'desc' } },
+        callLogs: { orderBy: { calledAt: 'desc' }, include: { staff: { select: { id: true, name: true } } } },
       },
       orderBy: { updatedAt: 'desc' },
     });
