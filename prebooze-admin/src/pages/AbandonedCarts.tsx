@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fmt } from '../store/data';
 import { Kpi, SearchBox } from '../components/ui';
-import { liveCarts, liveEvents, liveMe, LiveApiError, type LiveCart, type LiveCartStats, type LiveEvent, type LiveFollowUpOutcome } from '../lib/liveApi';
+import { liveCarts, liveEvents, liveMe, LiveApiError, type LiveCart, type LiveCartStats, type LiveEvent, type LiveFollowUpOutcome, type LiveCallLog } from '../lib/liveApi';
 import { useLiveSession } from '../lib/useLiveSession';
 import { useLiveGate, LiveHeaderBar } from '../components/LiveChrome';
 import { MessageCircle, CheckCircle2, RotateCcw, Phone, X, Trash2, CalendarClock } from 'lucide-react';
@@ -51,6 +51,42 @@ function CallLinks({ phone, name, staffName, context }: { phone: string; name: s
       <a href={`tel:${phone}`} className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="Call">📞</a>
       <a href={`https://wa.me/${digits}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontSize: 11 }} title="WhatsApp">💬</a>
     </span>
+  );
+}
+
+/** Real per-call history (Saket's "I want to know how many times the cart
+ * got called, to reduce redundant calls" ask, 2026-12-29) — this page used
+ * to overwrite one followUpOutcome/followUpNote in place per cart, so it
+ * was never possible to tell "called once" from "called five times" or
+ * see who made each attempt. Same pattern as SalesCalling.tsx's
+ * CallLogHistory, duplicated locally rather than shared since this page
+ * already duplicates CallLinks the same way. */
+function CallLogHistory({ logs }: { logs: LiveCallLog[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (logs.length === 0) return null;
+  const tally = new Map<string, number>();
+  for (const l of logs) tally.set(l.staff?.name ?? 'Unknown', (tally.get(l.staff?.name ?? 'Unknown') ?? 0) + 1);
+  const byStaff = [...tally.entries()];
+  return (
+    <div className="tiny muted">
+      {logs.length} call{logs.length > 1 ? 's' : ''} so far — last by <span className="bold">{logs[0].staff?.name ?? 'Unknown'}</span>: {formatDateTime(logs[0].calledAt)}
+      {byStaff.length > 1 && (
+        <div style={{ marginTop: 2 }}>{byStaff.map(([name, n]) => `${name}: ${n}`).join(' · ')}</div>
+      )}
+      <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 4, padding: '2px 6px' }} onClick={() => setExpanded((v) => !v)}>
+        {expanded ? 'Hide' : 'Show'} full call history
+      </button>
+      {expanded && (
+        <div className="stack" style={{ gap: 4, marginTop: 6 }}>
+          {logs.map((l) => (
+            <div key={l.id}>
+              {formatDateTime(l.calledAt)} — <span className="bold">{l.staff?.name ?? 'Unknown'}</span> — {OUTCOME_LABELS[l.outcome as LiveFollowUpOutcome] ?? l.outcome}
+              {l.note && ` — ${l.note}`}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -214,6 +250,7 @@ export default function AbandonedCarts() {
     followUpOutcome: LiveFollowUpOutcome | null;
     followUpByName: string | null;
     nextFollowUpAt: string | null;
+    callLogs: LiveCallLog[];
   }
   const groupedRows = useMemo(() => {
     const byPhone = new Map<string, GroupedRow>();
@@ -234,6 +271,7 @@ export default function AbandonedCarts() {
           followUpOutcome: c.followUpOutcome,
           followUpByName: c.followUpByName,
           nextFollowUpAt: c.nextFollowUpAt,
+          callLogs: c.callLogs,
         });
         return;
       }
@@ -248,7 +286,23 @@ export default function AbandonedCarts() {
       if (!row.followUpOutcome && c.followUpOutcome) row.followUpOutcome = c.followUpOutcome;
       if (!row.followUpByName && c.followUpByName) row.followUpByName = c.followUpByName;
       if (!row.nextFollowUpAt && c.nextFollowUpAt) row.nextFollowUpAt = c.nextFollowUpAt;
+      row.callLogs = row.callLogs.concat(c.callLogs);
     });
+    // One guest call covering several of their open carts writes one
+    // CallLog row per cart (cartId is single-valued) — so a submission on
+    // a 3-cart guest would otherwise look like 3 calls happened. Collapse
+    // same-staff/same-outcome/same-note entries logged within 10s of each
+    // other back down to the one real call they actually were.
+    const dedupeLogs = (logs: LiveCallLog[]): LiveCallLog[] => {
+      const sorted = [...logs].sort((a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime());
+      const out: LiveCallLog[] = [];
+      for (const l of sorted) {
+        const dupe = out.find((o) => o.staffId === l.staffId && o.outcome === l.outcome && (o.note ?? '') === (l.note ?? '') && Math.abs(new Date(o.calledAt).getTime() - new Date(l.calledAt).getTime()) < 10000);
+        if (!dupe) out.push(l);
+      }
+      return out;
+    };
+    for (const row of byPhone.values()) row.callLogs = dedupeLogs(row.callLogs);
     const rows = [...byPhone.values()];
     rows.sort((a, b) => {
       if (sortBy === 'value') return b.totalValue - a.totalValue;
@@ -544,6 +598,7 @@ export default function AbandonedCarts() {
                 <Trash2 size={12} /> Remove
               </button>
             </div>
+            <CallLogHistory logs={r.callLogs} />
           </div>
           );
         })}

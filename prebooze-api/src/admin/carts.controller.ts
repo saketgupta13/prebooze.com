@@ -48,7 +48,7 @@ export class AdminCartsController {
     @Body('outcome') outcome?: string | null,
     @Body('note') note?: string,
   ) {
-    return this.carts.setFollowUp(id, !!contacted, { at, nextAt, outcome, note }, req.staff.email);
+    return this.carts.setFollowUp(id, !!contacted, { at, nextAt, outcome, note }, req.staff.email, req.staff.staffId);
   }
 
   @Delete(':id')

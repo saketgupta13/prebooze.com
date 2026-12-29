@@ -50,6 +50,7 @@ export class CartsService {
       include: {
         user: { select: { name: true, phone: true } },
         event: { select: { title: true, date: true, durationHrs: true, seriesEndDate: true, privateCity: true, venue: { select: { city: true } } } },
+        callLogs: { orderBy: { calledAt: 'desc' }, include: { staff: { select: { id: true, name: true } } } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -91,6 +92,7 @@ export class CartsService {
       followUpByName: c.followUpByEmail ? (staffByEmail.get(c.followUpByEmail) ?? c.followUpByEmail) : null,
       nextFollowUpAt: c.nextFollowUpAt,
       createdAt: c.createdAt,
+      callLogs: c.callLogs,
     }));
   }
 
@@ -189,10 +191,10 @@ export class CartsService {
    * no_answer/declined/will_book, or omitted for a plain contacted-with-
    * no-detail toggle. Passing contacted:false clears every field so a
    * mis-click/mis-log can be undone. */
-  async setFollowUp(id: string, contacted: boolean, fields?: { at?: string; nextAt?: string | null; outcome?: string | null; note?: string }, staffEmail?: string) {
+  async setFollowUp(id: string, contacted: boolean, fields?: { at?: string; nextAt?: string | null; outcome?: string | null; note?: string }, staffEmail?: string, staffId?: string) {
     const cart = await this.prisma.cart.findUnique({ where: { id } });
     if (!cart) throw new NotFoundException('Cart not found');
-    return this.prisma.cart.update({
+    const updated = await this.prisma.cart.update({
       where: { id },
       data: contacted
         ? {
@@ -207,6 +209,20 @@ export class CartsService {
           }
         : { contactedAt: null, followUpOutcome: null, followUpNote: null, nextFollowUpAt: null, followUpByEmail: null },
     });
+    // Full call history (2026-12-29, Saket's "I want to know how many
+    // times the cart got called, to reduce redundant calls" ask) — this
+    // page used to overwrite one followUpOutcome/followUpNote in place per
+    // cart, so there was never a way to tell 1 call from 5. Writes a real
+    // CallLog row per logged call, same table/shape the Sales Calling
+    // queues already use (and already render a full history view for) —
+    // only on an actual contacted:true submission, never on the
+    // contacted:false "clear" path, which isn't a call, it's an undo.
+    if (contacted && staffId) {
+      await this.prisma.callLog.create({
+        data: { staffId, cartId: id, outcome: fields?.outcome || 'contacted', note: fields?.note || null },
+      });
+    }
+    return updated;
   }
 
   async bulkRemove(ids: string[]) {

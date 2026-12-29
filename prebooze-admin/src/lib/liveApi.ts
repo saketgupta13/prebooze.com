@@ -1827,7 +1827,7 @@ export const liveGuestList = {
 // for 'not_interested' everywhere it's displayed/bucketed, but it's not
 // offered as a choice when logging a new call.
 export type LiveFollowUpOutcome = 'no_answer' | 'calling_done' | 'interested' | 'not_interested' | 'will_book' | 'converted' | 'unreachable' | 'declined';
-export interface LiveCart { id: string; guest: string; phone: string; eventId: string; eventTitle: string; city: string | null; amount: number; reminded: boolean; contacted: boolean; followUpAt: string | null; followUpOutcome: LiveFollowUpOutcome | null; followUpNote: string | null; followUpByEmail: string | null; followUpByName: string | null; nextFollowUpAt: string | null; createdAt: string; }
+export interface LiveCart { id: string; guest: string; phone: string; eventId: string; eventTitle: string; city: string | null; amount: number; reminded: boolean; contacted: boolean; followUpAt: string | null; followUpOutcome: LiveFollowUpOutcome | null; followUpNote: string | null; followUpByEmail: string | null; followUpByName: string | null; nextFollowUpAt: string | null; createdAt: string; callLogs: LiveCallLog[]; }
 export interface LiveCartStats { openCount: number; recoverable: number; recoveredCount: number; recoveredValue: number; recoveryRate: number; }
 export const liveCarts = {
   list: (eventId?: string, past?: boolean) => {
