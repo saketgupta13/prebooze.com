@@ -1028,6 +1028,15 @@ export interface LiveWithdrawalRow {
   status: PayoutPipelineStatus; rejectedReason: string | null; rejectionResolved: boolean; utr: string | null;
   bankLast4: string | null; accountHolderName: string | null; ifsc: string | null; createdAt: string;
 }
+/** What a withdrawal was built from — each event's own gross/commission/
+ * GST/TCS/net as of the moment this specific withdrawal was requested
+ * (not "now"). isEarly means the event hadn't ended yet at that point, so
+ * this is pre-event confirmed-booking revenue, not the final post-event
+ * figure. */
+export interface LiveWithdrawalEventBreakdown {
+  eventId: string; eventTitle: string; eventDate: string; revenue: number; commission: number | null;
+  commissionAmt: number; commissionGstAmount: number; tcsAmount: number; net: number; isEarly: boolean;
+}
 export interface LivePayeeEventRow {
   id: string; title: string; date: string; organizer: string; payeeType: 'organizer' | 'venue' | null; payeeId: string | null;
   revenue: number; commission: number | null; commissionAmt: number;
@@ -1047,7 +1056,12 @@ export interface LivePayeeDetail {
   lifetimeEarned: number;
   hasOpenWithdrawal: boolean;
   events: LivePayeeEventRow[];
-  withdrawals: (Omit<LiveWithdrawalRow, 'payeeType' | 'payeeId' | 'payeeName'> & { statusEvents: LivePayoutStatusEvent[] })[];
+  withdrawals: (Omit<LiveWithdrawalRow, 'payeeType' | 'payeeId' | 'payeeName'> & {
+    statusEvents: LivePayoutStatusEvent[];
+    breakdown: LiveWithdrawalEventBreakdown[];
+    commissionTotal: number;
+    isEarlyPayout: boolean;
+  })[];
 }
 export interface LivePromoterPayoutRow {
   eventId: string; eventTitle: string; eventDate: string; organizerBrand: string;

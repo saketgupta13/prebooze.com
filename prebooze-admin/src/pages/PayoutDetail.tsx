@@ -246,7 +246,39 @@ export default function PayoutDetail() {
                     <span className="bold">₹{fmt(w.amount)}</span>{' '}
                     <span className="tiny muted">requested {fmtDate(w.createdAt)}</span>
                   </div>
-                  <Tag label={w.status === 'rejected' ? 'Rejected' : PIPELINE.find((s) => s.key === w.status)?.label ?? w.status} cls={STATUS_CLS[w.status]} />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {w.isEarlyPayout && <Tag label="Early payout" cls="tag-amber" />}
+                    <Tag label={w.status === 'rejected' ? 'Rejected' : PIPELINE.find((s) => s.key === w.status)?.label ?? w.status} cls={STATUS_CLS[w.status]} />
+                  </div>
+                </div>
+
+                {/* Our commission, already deducted before this amount was
+                    requestable — see PaymentsService.withdrawalBreakdownForTx.
+                    This withdrawal's own ledger row carries only the net
+                    amount (type:'withdrawal' rows have no eventId/commission
+                    fields), so without this the commission cut on this
+                    specific money was invisible on this page. */}
+                <div className="card" style={{ background: 'rgba(0,0,0,.15)', marginBottom: 10 }}>
+                  <div className="tiny muted" style={{ marginBottom: 6 }}>
+                    Our commission already deducted from this payout: <span className="bold" style={{ color: 'var(--fg)' }}>₹{fmt(w.commissionTotal)}</span>
+                    {w.isEarlyPayout && <span> — requested before the event ended, so this is based on confirmed bookings at request time, not the final post-event total.</span>}
+                  </div>
+                  {w.breakdown.length === 0 ? (
+                    <div className="tiny muted">No event revenue found as of this request — likely funded entirely by an earlier balance.</div>
+                  ) : (
+                    <div className="stack" style={{ gap: 6 }}>
+                      {w.breakdown.map((b) => (
+                        <div key={b.eventId} className="tiny" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'baseline' }}>
+                          <span className="muted" style={{ flex: '1 0 160px' }}>{b.eventTitle}{b.isEarly && <span style={{ color: 'var(--amber, #d99a2b)' }}> (early)</span>}</span>
+                          <span>Gross ₹{fmt(b.revenue)}</span>
+                          <span className="muted">− Commission ₹{fmt(b.commissionAmt)} ({b.commission ?? 0}%)</span>
+                          {b.commissionGstAmount > 0 && <span className="muted">− GST ₹{fmt(b.commissionGstAmount)}</span>}
+                          {b.tcsAmount > 0 && <span className="muted">− TCS ₹{fmt(b.tcsAmount)}</span>}
+                          <span className="green bold">= Net ₹{fmt(b.net)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {w.status !== 'rejected' && (

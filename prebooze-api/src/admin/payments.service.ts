@@ -290,6 +290,75 @@ export class PaymentsService {
     };
   }
 
+  /** What a withdrawal was actually built from: this payee's own events,
+   * each with its own gross/commission/GST/TCS/net as of the moment the
+   * withdrawal was requested — not "now". A self-serve withdraw() just
+   * debits the payee's running ledger balance; it was never tied to one
+   * specific sale row, so there's no literal FK from a withdrawal to the
+   * bookings that funded it. This reconstructs it: for every event this
+   * payee has ever had, sum only the bookings that existed by the
+   * withdrawal's createdAt (anything booked after couldn't have funded a
+   * request made before it existed), then run that revenue through the
+   * exact same computePayoutBreakdown() every other screen uses — so this
+   * never shows a different commission number than Payments.tsx would for
+   * the same event once it's over.
+   *
+   * isEarly flags an event that hadn't ended yet at withdrawal time — that
+   * revenue is confirmed-booking, pre-event money, not the final post-event
+   * figure (refunds/no-shows after this point still land in the regular
+   * ledger, just can't un-fund money already paid out). Built 2026-12-29
+   * after a real case (Bizarre Events' Sunburn NYE Reload) where "early
+   * payout, can I see it broke out commission correctly" had no direct
+   * answer on this page — only the raw withdrawal amount and a dead-end
+   * per-event table that only shows events once they're over. */
+  private async withdrawalBreakdownForTx(payeeType: 'organizer' | 'venue', payeeId: string, withdrawalCreatedAt: Date) {
+    const events = payeeType === 'organizer'
+      ? await this.prisma.event.findMany({
+          where: { OR: [{ organizerId: payeeId }, { collaboratorOrganizerIds: { has: payeeId } }] },
+          select: { id: true, title: true, date: true, durationHrs: true, seriesEndDate: true, commission: true, organizer: { select: { state: true } } },
+        })
+      : await this.prisma.event.findMany({
+          where: { venueId: payeeId },
+          select: { id: true, title: true, date: true, durationHrs: true, seriesEndDate: true, commission: true, venue: { select: { state: true } } },
+        });
+    const withCommission = events.filter((e) => e.commission != null && e.date <= withdrawalCreatedAt);
+    if (!withCommission.length) return [];
+
+    const revenueByEvent = await this.prisma.booking.groupBy({
+      by: ['eventId'],
+      where: { eventId: { in: withCommission.map((e) => e.id) }, status: { in: LIVE_BOOKING_STATUSES }, createdAt: { lte: withdrawalCreatedAt } },
+      _sum: { subtotal: true },
+    });
+    const revMap = new Map(revenueByEvent.map((r) => [r.eventId, r._sum.subtotal ?? 0]));
+    const settings = await this.prisma.platformSettings.findUnique({ where: { id: 'main' } });
+
+    return withCommission
+      .map((e) => {
+        const revenue = revMap.get(e.id) ?? 0;
+        if (revenue <= 0) return null;
+        const commissionAmt = Math.round((revenue * (e.commission as number)) / 100);
+        const breakdown = computePayoutBreakdown({
+          preTcsCredit: revenue - commissionAmt, ticketSubtotal: revenue, commissionAmt,
+          payeeState: ('organizer' in e ? e.organizer?.state : e.venue?.state) ?? null,
+          gstEnabled: settings?.gstEnabled ?? false, commissionGstPct: settings?.commissionGstPct ?? 18,
+          tcsEnabled: settings?.tcsEnabled ?? false, tcsPct: settings?.tcsPct ?? 0.5,
+        });
+        return {
+          eventId: e.id,
+          eventTitle: e.title,
+          eventDate: e.date,
+          revenue,
+          commission: e.commission,
+          commissionAmt: breakdown.commissionAmt,
+          commissionGstAmount: breakdown.commissionGst.gstAmount,
+          tcsAmount: breakdown.tcsAmount,
+          net: breakdown.net,
+          isEarly: !CatalogService.isEventOver(e, withdrawalCreatedAt),
+        };
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+  }
+
   /** This one payee's self-serve withdrawal ledger rows, each carrying its
    * full PayoutStatusEvent timeline (oldest first, so the UI can render it
    * as a real chronological history) — the shared piece behind both
@@ -303,18 +372,24 @@ export class PaymentsService {
     const events = await this.prisma.payoutStatusEvent.findMany({ where: { ledgerTxId: { in: rows.map((r) => r.id) } }, orderBy: { createdAt: 'asc' } });
     const eventsByTx = new Map<string, typeof events>();
     for (const e of events) eventsByTx.set(e.ledgerTxId, [...(eventsByTx.get(e.ledgerTxId) ?? []), e]);
-    return rows.map((r) => ({
-      id: r.id,
-      amount: Math.abs(r.amount),
-      status: r.withdrawalStatus,
-      rejectedReason: r.withdrawalRejectedReason,
-      rejectionResolved: r.withdrawalRejectionResolved,
-      utr: r.withdrawalPaidUtr,
-      bankLast4: r.payoutBankLast4,
-      accountHolderName: r.payoutAccountHolderName,
-      ifsc: r.payoutIfsc,
-      createdAt: r.createdAt,
-      statusEvents: eventsByTx.get(r.id) ?? [],
+    return Promise.all(rows.map(async (r) => {
+      const breakdown = await this.withdrawalBreakdownForTx(payeeType, payeeId, r.createdAt);
+      return {
+        id: r.id,
+        amount: Math.abs(r.amount),
+        status: r.withdrawalStatus,
+        rejectedReason: r.withdrawalRejectedReason,
+        rejectionResolved: r.withdrawalRejectionResolved,
+        utr: r.withdrawalPaidUtr,
+        bankLast4: r.payoutBankLast4,
+        accountHolderName: r.payoutAccountHolderName,
+        ifsc: r.payoutIfsc,
+        createdAt: r.createdAt,
+        statusEvents: eventsByTx.get(r.id) ?? [],
+        breakdown,
+        commissionTotal: breakdown.reduce((a, b) => a + b.commissionAmt + b.commissionGstAmount + b.tcsAmount, 0),
+        isEarlyPayout: breakdown.some((b) => b.isEarly),
+      };
     }));
   }
 
