@@ -273,12 +273,24 @@ export class PaymentsService {
 
     const naiveDue = events.filter((r) => !r.paidOut).reduce((a, r) => a + r.net, 0);
     const dueTotal = Math.max(0, Math.min(naiveDue, balance));
-    // Real lifetime total — every event's own net (post commission/GST/TCS),
-    // paid or not, across this payee's entire history. Distinct from
-    // `balance` (which nets out everything they've already withdrawn) —
-    // this is "how much have they ever actually earned from us", not
-    // "how much is currently sitting uncollected".
-    const lifetimeEarned = events.reduce((a, r) => a + r.net, 0);
+    // Real lifetime total — every sale/refund ledger row's own net (post
+    // commission/GST/TCS), across this payee's entire history, regardless
+    // of whether the event it came from has ended yet. Deliberately NOT
+    // summed from `events` above (eventPayoutRows only includes events that
+    // are already over) — that undercounts to zero for any payee whose
+    // event hasn't ended, which is exactly the early-payout case this whole
+    // screen exists for (real case: Bizarre Events had already earned and
+    // withdrawn ₹42k+ from Sunburn NYE Reload days before it happened, but
+    // this showed ₹0 lifetime earned because the event wasn't "over" yet).
+    // Excludes type:'withdrawal' rows on purpose — those just move money
+    // out, they're not a separate source of earning. Distinct from
+    // `balance` (which nets out everything already withdrawn) — this is
+    // "how much have they ever actually earned from us", not "how much is
+    // currently sitting uncollected".
+    const ledgerAgg = payeeType === 'organizer'
+      ? await this.prisma.organizerLedgerTx.aggregate({ where: { organizerId: payeeId, type: { not: 'withdrawal' } }, _sum: { amount: true } })
+      : await this.prisma.venueLedgerTx.aggregate({ where: { venueId: payeeId, type: { not: 'withdrawal' } }, _sum: { amount: true } });
+    const lifetimeEarned = ledgerAgg._sum.amount ?? 0;
 
     const withdrawals = await this.payeeWithdrawals(payeeType, payeeId);
     const hasOpenWithdrawal = withdrawals.some((w) => w.status !== 'complete' && w.status !== 'rejected');
