@@ -1,10 +1,12 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { CartsService } from './carts.service';
 import { StaffAuthGuard } from './staff-auth.guard';
 import { PermissionGuard } from './permission.guard';
 import { RequirePermission } from './permission.decorator';
+import type { StaffTokenPayload } from './staff-auth.guard';
 
 const MODULE = 'Abandoned carts'; // own module as of the expanded-permissions slice
+type StaffReq = { staff: StaffTokenPayload };
 
 @Controller('admin/carts')
 @UseGuards(StaffAuthGuard, PermissionGuard)
@@ -40,12 +42,13 @@ export class AdminCartsController {
   setFollowUp(
     @Param('id') id: string,
     @Body('contacted') contacted: boolean,
+    @Req() req: StaffReq,
     @Body('at') at?: string,
     @Body('nextAt') nextAt?: string | null,
     @Body('outcome') outcome?: string | null,
     @Body('note') note?: string,
   ) {
-    return this.carts.setFollowUp(id, !!contacted, { at, nextAt, outcome, note });
+    return this.carts.setFollowUp(id, !!contacted, { at, nextAt, outcome, note }, req.staff.email);
   }
 
   @Delete(':id')

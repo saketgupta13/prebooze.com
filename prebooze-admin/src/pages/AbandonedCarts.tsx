@@ -158,6 +158,7 @@ export default function AbandonedCarts() {
     note: string | null;
     followUpAt: string | null;
     followUpOutcome: LiveFollowUpOutcome | null;
+    followUpByName: string | null;
     nextFollowUpAt: string | null;
   }
   const groupedRows = useMemo(() => {
@@ -177,6 +178,7 @@ export default function AbandonedCarts() {
           note: c.followUpNote,
           followUpAt: c.followUpAt,
           followUpOutcome: c.followUpOutcome,
+          followUpByName: c.followUpByName,
           nextFollowUpAt: c.nextFollowUpAt,
         });
         return;
@@ -190,6 +192,7 @@ export default function AbandonedCarts() {
       if (!row.note && c.followUpNote) row.note = c.followUpNote;
       if (!row.followUpAt && c.followUpAt) row.followUpAt = c.followUpAt;
       if (!row.followUpOutcome && c.followUpOutcome) row.followUpOutcome = c.followUpOutcome;
+      if (!row.followUpByName && c.followUpByName) row.followUpByName = c.followUpByName;
       if (!row.nextFollowUpAt && c.nextFollowUpAt) row.nextFollowUpAt = c.nextFollowUpAt;
     });
     const rows = [...byPhone.values()];
@@ -423,7 +426,10 @@ export default function AbandonedCarts() {
                 <Phone size={10} /> {r.allContacted ? (r.followUpOutcome ? OUTCOME_LABELS[r.followUpOutcome] : 'Contacted') : 'Not contacted'}
               </span>
               {r.allContacted && r.followUpAt && (
-                <span className="tiny muted">called {formatDateTime(r.followUpAt)} ({timeAgo(r.followUpAt)})</span>
+                <span className="tiny muted">
+                  called {formatDateTime(r.followUpAt)} ({timeAgo(r.followUpAt)})
+                  {r.followUpByName && <> by <span className="bold">{r.followUpByName}</span></>}
+                </span>
               )}
               {r.nextFollowUpAt && (
                 <span className="tag" style={{ borderColor: new Date(r.nextFollowUpAt).getTime() < Date.now() ? 'var(--red)' : 'var(--amber, #c9a227)', color: new Date(r.nextFollowUpAt).getTime() < Date.now() ? 'var(--red)' : undefined, display: 'inline-flex', alignItems: 'center', gap: 4 }}>

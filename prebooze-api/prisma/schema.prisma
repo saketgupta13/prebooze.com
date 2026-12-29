@@ -2100,6 +2100,14 @@ model Cart {
   // personally and wants that logged, same "Contacted" gate concept as
   // Leads/Venue-hosting elsewhere in admin.
   contactedAt   DateTime? // date/time of the follow-up call itself (admin-editable, not just "now")
+  // Which staffer actually logged this follow-up (2026-12-29) — until now
+  // this page recorded that a call happened and its outcome, but never who
+  // made it, unlike the newer Sales Calling program's CallLog.staffId. Set
+  // from the real signed-in staff session at setFollowUp() time; null for
+  // every row logged before this field existed. Name is resolved at read
+  // time via a Staff lookup (email is unique) rather than denormalized here
+  // — a staffer's display name changing shouldn't orphan old log rows.
+  followUpByEmail String?
   // no_answer | declined | will_book — outcome of the follow-up call;
   // null means no outcome recorded yet even if contactedAt is set (legacy
   // rows from before this field existed, or a plain toggle with no detail).

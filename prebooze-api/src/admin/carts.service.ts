@@ -61,7 +61,19 @@ export class CartsService {
       seen.add(key);
       if (c.status === 'active') carts.push(c);
     }
-    return carts.filter((c) => isEventOver(c.event) === past).map((c) => ({
+    const visible = carts.filter((c) => isEventOver(c.event) === past);
+
+    // Who logged each follow-up (2026-12-29) — followUpByEmail only stores
+    // the email (Staff.email is unique, stable identity), name is resolved
+    // here in one batched lookup rather than denormalized onto Cart, so a
+    // staffer's display name changing is reflected immediately everywhere
+    // this is shown instead of being frozen at log time.
+    const emails = [...new Set(visible.map((c) => c.followUpByEmail).filter((e): e is string => !!e))];
+    const staffByEmail = emails.length
+      ? new Map((await this.prisma.staff.findMany({ where: { email: { in: emails } }, select: { email: true, name: true } })).map((s) => [s.email, s.name]))
+      : new Map<string, string>();
+
+    return visible.map((c) => ({
       id: c.id,
       guest: c.user.name || c.user.phone,
       phone: c.user.phone,
@@ -75,6 +87,8 @@ export class CartsService {
       followUpAt: c.contactedAt,
       followUpOutcome: c.followUpOutcome,
       followUpNote: c.followUpNote,
+      followUpByEmail: c.followUpByEmail,
+      followUpByName: c.followUpByEmail ? (staffByEmail.get(c.followUpByEmail) ?? c.followUpByEmail) : null,
       nextFollowUpAt: c.nextFollowUpAt,
       createdAt: c.createdAt,
     }));
@@ -175,7 +189,7 @@ export class CartsService {
    * no_answer/declined/will_book, or omitted for a plain contacted-with-
    * no-detail toggle. Passing contacted:false clears every field so a
    * mis-click/mis-log can be undone. */
-  async setFollowUp(id: string, contacted: boolean, fields?: { at?: string; nextAt?: string | null; outcome?: string | null; note?: string }) {
+  async setFollowUp(id: string, contacted: boolean, fields?: { at?: string; nextAt?: string | null; outcome?: string | null; note?: string }, staffEmail?: string) {
     const cart = await this.prisma.cart.findUnique({ where: { id } });
     if (!cart) throw new NotFoundException('Cart not found');
     return this.prisma.cart.update({
@@ -186,8 +200,12 @@ export class CartsService {
             followUpOutcome: fields?.outcome !== undefined ? fields.outcome : cart.followUpOutcome,
             followUpNote: fields?.note !== undefined ? fields.note : cart.followUpNote,
             nextFollowUpAt: fields?.nextAt !== undefined ? (fields.nextAt ? new Date(fields.nextAt) : null) : cart.nextFollowUpAt,
+            // Whoever is actually logging this edit right now, always —
+            // even when only editing an existing log's outcome/note, so
+            // the attribution always reflects who touched it last.
+            followUpByEmail: staffEmail ?? cart.followUpByEmail,
           }
-        : { contactedAt: null, followUpOutcome: null, followUpNote: null, nextFollowUpAt: null },
+        : { contactedAt: null, followUpOutcome: null, followUpNote: null, nextFollowUpAt: null, followUpByEmail: null },
     });
   }
 
