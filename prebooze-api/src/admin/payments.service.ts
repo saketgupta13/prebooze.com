@@ -321,7 +321,13 @@ export class PaymentsService {
           where: { venueId: payeeId },
           select: { id: true, title: true, date: true, durationHrs: true, seriesEndDate: true, commission: true, venue: { select: { state: true } } },
         });
-    const withCommission = events.filter((e) => e.commission != null && e.date <= withdrawalCreatedAt);
+    // Deliberately NOT filtering by event.date here — that's exactly backwards
+    // for an early payout (the whole point of this method): the event date is
+    // in the FUTURE relative to withdrawalCreatedAt for any pre-event
+    // withdrawal, so an `e.date <= withdrawalCreatedAt` check would silently
+    // drop the one event that actually funded it. The booking.createdAt
+    // filter below already does the real "existed by request time" scoping.
+    const withCommission = events.filter((e) => e.commission != null);
     if (!withCommission.length) return [];
 
     const revenueByEvent = await this.prisma.booking.groupBy({
